@@ -211,4 +211,24 @@ static inline void pm_wakeup_hard_event(struct device *dev)
 	return pm_wakeup_dev_event(dev, 0, true);
 }
 
+
+static inline void wakeup_source_init(struct wakeup_source *ws,
+				      const char *name)
+{
+	if (ws) {
+		memset(ws, 0, sizeof(*ws));
+		ws->name = name;
+	}
+	wakeup_source_add(ws);
+}
+
+static inline void wakeup_source_trash(struct wakeup_source *ws)
+{
+	if (!ws)
+		return;
+	wakeup_source_remove(ws);
+	__pm_relax(ws);
+}
+
 #endif /* _LINUX_PM_WAKEUP_H */
+
