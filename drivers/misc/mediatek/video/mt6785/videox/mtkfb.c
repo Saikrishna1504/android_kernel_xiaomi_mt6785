@@ -116,7 +116,8 @@ long dts_gpio_state;
 #define DISP_DEFAULT_UI_LAYER_ID (DDP_OVL_LAYER_MUN-1)
 #define DISP_CHANGED_UI_LAYER_ID (DDP_OVL_LAYER_MUN-2)
 #define NOT_REFERENCED(x)	{ (x) = (x); }
-
+void console_lock(void);
+void console_unlock(void);
 #ifdef CONFIG_MTK_AEE_FEATURE
 #  define CHECK_RET(expr)					\
 do {								\
@@ -185,7 +186,9 @@ unsigned long ext_fb_pa;
 unsigned int ext_lcd_fps = 6000;
 char ext_mtkfb_lcm_name[256] = { 0 };
 #endif
-
+#ifdef CONFIG_ADB_WRITE_PARAM_FEATURE
+extern unsigned char xy_writepoint[16];
+#endif
 DEFINE_SEMAPHORE(sem_flipping);
 DEFINE_SEMAPHORE(sem_early_suspend);
 DEFINE_SEMAPHORE(sem_overlay_buffer);
@@ -204,6 +207,27 @@ static int _parse_tag_videolfb(void);
 
 static void mtkfb_late_resume(void);
 static void mtkfb_early_suspend(void);
+#define WAIT_RESUME_TIMEOUT 200
+#define WAIT_SUSPEND_TIMEOUT 1500
+static struct fb_info *prim_fbi;
+static struct delayed_work prim_panel_work;
+static atomic_t prim_panel_is_on;
+static void prim_panel_off_delayed_work(struct work_struct *work)
+{
+	console_lock();
+	if (!lock_fb_info(prim_fbi)) {
+		console_unlock();
+		return;
+	}
+
+	if (atomic_read(&prim_panel_is_on)) {
+		fb_blank(prim_fbi, FB_BLANK_POWERDOWN);
+		atomic_set(&prim_panel_is_on, false);
+	}
+
+	unlock_fb_info(prim_fbi);
+	console_unlock();
+}
 
 void mtkfb_log_enable(int enable)
 {
@@ -276,6 +300,15 @@ static int mtkfb_blank(int blank_mode, struct fb_info *info)
 {
 	enum mtkfb_power_mode prev_pm = primary_display_get_power_mode();
 	DISPDBG("%s, blank_mode=%d\n", __func__, blank_mode);
+
+	if ((info == prim_fbi) && (blank_mode == FB_BLANK_UNBLANK) &&
+		atomic_read(&prim_panel_is_on)) {
+		atomic_set(&prim_panel_is_on, false);
+		cancel_delayed_work_sync(&prim_panel_work);
+		pr_debug("%s cancle delayed work, because the fpc is unlocked suceessfully fp\n", __func__);
+		return 0;
+	}
+
 	switch (blank_mode) {
 	case FB_BLANK_UNBLANK:
 	case FB_BLANK_NORMAL:
@@ -1820,6 +1853,98 @@ static struct fb_ops mtkfb1_ops = {
 	.fb_blank = mtkfb1_blank,
 };
 #endif
+
+
+
+#if defined(CONFIG_ADB_WRITE_CMD_FEATURE)||defined(CONFIG_ADB_WRITE_PARAM_FEATURE)
+extern ssize_t lcm_mipi_reg_write(char *buf, size_t count);
+extern ssize_t lcm_mipi_reg_read(char *buf);
+
+
+static ssize_t mipi_reg_show(struct device *dev,struct device_attribute *attr,char *buf)
+{
+	return lcm_mipi_reg_read(buf);
+}
+
+static ssize_t mipi_reg_store(struct device *dev,struct device_attribute *attr,const char *buf, size_t count)
+{
+	int rc = 0;
+
+	rc = lcm_mipi_reg_write((char *)buf, count);
+	return rc;
+}
+
+
+static ssize_t panel_info_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	/* struct fb_info *fbi = dev_get_drvdata(dev); */
+	int ret = 0;
+
+	ret = scnprintf(buf, PAGE_SIZE,
+		"panel_name=%s\n", mtkfb_lcm_name);
+
+	return ret;
+}
+
+static ssize_t disp_param_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	int ret = 0;
+
+	ret = scnprintf(buf, 16, "%s", xy_writepoint);
+
+	return ret;
+}
+
+static ssize_t disp_param_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t size)
+{
+	int param;
+	sscanf(buf, "0x%x", &param);
+
+	MTKFB_FUNC();
+	MTKFB_LOG("fb_set_dispparam:%d Start\n", param);
+	primary_display_set_panel_param(param);
+	MTKFB_LOG("fb_set_dispparam End\n");
+
+	return size;
+}
+static DEVICE_ATTR_RO(panel_info);
+static DEVICE_ATTR_RW(disp_param);
+static DEVICE_ATTR_RW(mipi_reg);
+
+
+extern ssize_t led_i2c_reg_write(char *buf, size_t count);
+extern ssize_t led_i2c_reg_read(char *buf);
+
+static ssize_t led_i2c_reg_show(struct device *dev,
+			    struct device_attribute *attr,
+			   char *buf)
+{
+	return led_i2c_reg_read(buf);
+}
+
+static ssize_t led_i2c_reg_store(struct device *dev,
+			   struct device_attribute *attr,
+			   const char *buf, size_t count)
+{
+	return led_i2c_reg_write((char *)buf, count);
+}
+static DEVICE_ATTR_RW(led_i2c_reg);
+
+static struct attribute *fb_attrs[] = {
+	&dev_attr_led_i2c_reg.attr,
+	&dev_attr_panel_info.attr,
+	&dev_attr_disp_param.attr,
+	&dev_attr_mipi_reg.attr,
+	NULL,
+};
+
+static struct attribute_group fb_attr_group = {
+	.attrs = fb_attrs,
+};
+#endif
 /*
  * ---------------------------------------------------------------
  * Sysfs interface
@@ -1828,14 +1953,27 @@ static struct fb_ops mtkfb1_ops = {
 
 static int mtkfb_register_sysfs(struct mtkfb_device *fbdev)
 {
-	NOT_REFERENCED(fbdev);
+#if defined(CONFIG_ADB_WRITE_CMD_FEATURE)||defined(CONFIG_ADB_WRITE_PARAM_FEATURE)
+        int rc;
 
+	rc = sysfs_create_group(&fbdev->dev->kobj, &fb_attr_group);
+	if (rc)
+		pr_err("sysfs group creation failed, rc=%d\n", rc);
+
+	return rc;
+#else
+	NOT_REFERENCED(fbdev);
 	return 0;
+#endif
 }
 
 static void mtkfb_unregister_sysfs(struct mtkfb_device *fbdev)
 {
+#if defined(CONFIG_ADB_WRITE_CMD_FEATURE)||defined(CONFIG_ADB_WRITE_PARAM_FEATURE)
+ 	sysfs_remove_group(&fbdev->dev->kobj, &fb_attr_group);
+ #else
 	NOT_REFERENCED(fbdev);
+#endif
 }
 
 /*
@@ -2394,6 +2532,94 @@ static struct fb_info *allocate_fb_by_index(struct device *dev)
 }
 #endif
 
+//2020.11.19 longcheer kouxiangxiang add for node start
+static ssize_t fb_lcd_name(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+   ssize_t ret = 0;
+	if(islcmconnected){
+		if(mtkfb_lcm_name != NULL){
+			sprintf(buf, "%s panel\n", mtkfb_lcm_name);
+		}else{
+			sprintf(buf, "Unknown panel!\n");
+		}
+	}else{
+			sprintf(buf, "no panel connected!\n");
+	}
+
+   ret = strlen(buf) + 1;
+   return ret;
+}
+static DEVICE_ATTR(lcd_name, 0664, fb_lcd_name, NULL);
+static struct kobject *lcd_name;
+static int lcd_node_create_sysfs(void)
+{
+   int ret;
+
+   lcd_name = kobject_create_and_add("android_lcd", NULL);
+   if(lcd_name == NULL) {
+     pr_info(" lcd_name_create_sysfs_ failed\n");
+     ret=-ENOMEM;
+     return ret;
+   }
+   ret=sysfs_create_file(lcd_name, &dev_attr_lcd_name.attr);
+   if(ret) {
+    pr_info("%s failed \n", __func__);
+    kobject_del(lcd_name);
+   }
+	/*
+   ret=sysfs_create_file(lcd_name, &dev_attr_lcd_lockdown.attr);
+   if(ret) {
+    pr_info("%s failed \n", __func__);
+    kobject_del(lcd_name);
+   }*/
+   return 0;
+}
+
+// add product node for kernel logo
+static char g_product_id[128];
+static struct kobject *msm_product_name = NULL;
+static ssize_t product_name_show(struct kobject *dev,
+		struct kobj_attribute *attr, char *buf)
+{
+   ssize_t ret = 0;
+   pr_debug("%s: g_product_id =%s\n", __func__, g_product_id);
+   sprintf(buf, "%s\n", g_product_id);
+   ret = strlen(buf) + 1;
+   return ret;
+}
+static struct kobj_attribute dev_attr_product_name =
+      __ATTR(product_name, S_IRUGO, product_name_show, NULL);
+
+static int msm_product_name_create_sysfs(void)
+{
+	int ret;
+	msm_product_name = kobject_create_and_add("android_product",NULL);
+	pr_debug("%s: g_product_id =%s, msm_product_name=%s\n", __func__, g_product_id, msm_product_name);
+
+	if (msm_product_name == NULL) {
+		pr_err("%s: failed \n", __func__);
+		ret = -ENOMEM;
+		return ret;
+	}
+
+	ret = sysfs_create_file(msm_product_name,&dev_attr_product_name.attr);
+	if (ret) {
+    	pr_err("%s: failed \n", __func__);
+    	kobject_del(msm_product_name);
+	}
+
+	return 0;
+}
+
+static int __init lcm_get_product_type(char *str)
+{
+  	strcpy(g_product_id, str);
+	pr_debug("[: %s %d]androidboot.product.vendor.sku=%s \n",__FUNCTION__,__LINE__,g_product_id);
+  	return 1;
+}
+__setup("androidboot.product.vendor.sku=", lcm_get_product_type);
+
 static int mtkfb_probe(struct platform_device *pdev)
 {
 	struct mtkfb_device *fbdev = NULL;
@@ -2483,6 +2709,8 @@ static int mtkfb_probe(struct platform_device *pdev)
 		ret = -ENOMEM;
 		goto cleanup;
 	}
+	msm_product_name_create_sysfs();
+	lcd_node_create_sysfs();
 	init_state++; /* 2 */
 
 	ret = mtkfb_fbinfo_init(fbi);
@@ -2564,6 +2792,13 @@ static int mtkfb_probe(struct platform_device *pdev)
 #endif
 	fbdev->state = MTKFB_ACTIVE;
 
+	atomic_set(&fbdev->resume_pending, 0);
+	init_waitqueue_head(&fbdev->resume_wait_q);
+	fbdev->is_prim_panel = true;
+	prim_fbi = fbi;
+	atomic_set(&prim_panel_is_on, false);
+	INIT_DELAYED_WORK(&prim_panel_work, prim_panel_off_delayed_work);
+
 	MSG_FUNC_LEAVE();
 	pr_info("disp driver(2) %s end\n", __func__);
 	return 0;
@@ -2583,6 +2818,9 @@ static int mtkfb_remove(struct platform_device *pdev)
 
 	MSG_FUNC_ENTER();
 	/* FIXME: wait till completion of pending events */
+
+	atomic_set(&prim_panel_is_on, false);
+	cancel_delayed_work(&prim_panel_work);
 
 	fbdev->state = MTKFB_DISABLED;
 	mtkfb_free_resources(fbdev, saved_state);
@@ -2707,6 +2945,29 @@ static void mtkfb_late_resume(void)
 }
 
 #ifdef CONFIG_PM
+static int mtkfb_pm_prepare(struct device *dev)
+{
+	struct mtkfb_device *fbdev = dev_get_drvdata(dev);
+
+	if (!fbdev)
+		return -ENODEV;
+	if (fbdev->is_prim_panel)
+		atomic_inc(&fbdev->resume_pending);
+	return 0;
+}
+
+static void mtkfb_pm_complete(struct device *dev)
+{
+	struct mtkfb_device *fbdev = dev_get_drvdata(dev);
+
+	if (!fbdev)
+		return;
+	if (fbdev->is_prim_panel) {
+		atomic_set(&fbdev->resume_pending, 0);
+		wake_up_all(&fbdev->resume_wait_q);
+	}
+	return;
+}
 
 int mtkfb_pm_suspend(struct device *device)
 {
@@ -2777,6 +3038,8 @@ static const struct of_device_id mtkfb_of_ids[] = {
 };
 
 static const struct dev_pm_ops mtkfb_pm_ops = {
+	.prepare = mtkfb_pm_prepare,
+	.complete = mtkfb_pm_complete,
 	.suspend = mtkfb_pm_suspend,
 	.resume = mtkfb_pm_resume,
 	.freeze = mtkfb_pm_freeze,
@@ -2883,7 +3146,50 @@ static void __exit mtkfb_cleanup(void)
 	MSG_FUNC_LEAVE();
 }
 
+/*
+ * mtkfb_prim_panel_unblank() - Unblank primary panel FB
+ * @timeout : >0 blank primary panel FB after timeout (ms)
+ */
+int mtkfb_prim_panel_unblank(int timeout)
+{
+	int ret = 0;
+	struct mtkfb_device *fbdev = NULL;
 
+	if (prim_fbi) {
+		fbdev = (struct mtkfb_device *)prim_fbi->par;
+		ret = wait_event_timeout(fbdev->resume_wait_q,
+				!atomic_read(&fbdev->resume_pending),
+				msecs_to_jiffies(WAIT_RESUME_TIMEOUT));
+		if (!ret) {
+			printk("Primary fb resume timeout\n");
+			return -ETIMEDOUT;
+		}
+		console_lock();
+		if (!lock_fb_info(prim_fbi)) {
+			console_unlock();
+			return -ENODEV;
+		}
+		if (prim_fbi->blank == FB_BLANK_UNBLANK) {
+			unlock_fb_info(prim_fbi);
+			console_unlock();
+			return 0;
+		}
+		ret = fb_blank(prim_fbi, FB_BLANK_UNBLANK);
+		if (!ret) {
+			atomic_set(&prim_panel_is_on, true);
+			if (timeout > 0)
+				schedule_delayed_work(&prim_panel_work, msecs_to_jiffies(timeout));
+			else
+				schedule_delayed_work(&prim_panel_work, msecs_to_jiffies(WAIT_SUSPEND_TIMEOUT));
+		}
+		unlock_fb_info(prim_fbi);
+		console_unlock();
+		return ret;
+	}
+
+	pr_err("primary panel is not existed\n");
+	return -EINVAL;
+}
 module_init(mtkfb_init);
 module_exit(mtkfb_cleanup);
 
