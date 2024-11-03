@@ -22,6 +22,7 @@ enum {
 	MET_MEM_ID,
 #endif
 	SMI_MEM_ID,
+	GPU_MEM_ID,
 	NUMS_MEM_ID,
 };
 
