@@ -136,6 +136,8 @@ enum {
 	TCP_NOTIFY_STATUS,
 	TCP_NOTIFY_REQUEST_BAT_INFO,
 	TCP_NOTIFY_WD_STATUS,
+	TCP_NOTIFY_RA_DETECT,
+	TCP_NOTIFY_WIRELESS_CHARGER,
 	TCP_NOTIFY_CABLE_TYPE,
 	TCP_NOTIFY_MISC_END = TCP_NOTIFY_CABLE_TYPE,
 };
@@ -313,6 +315,12 @@ struct tcp_notify {
 		struct tcp_ny_status status_msg;
 		struct tcp_ny_request_bat request_bat;
 		struct tcp_ny_wd_status wd_status;
+	struct {
+		bool detected;
+	} ra_detect;
+	struct {
+		bool is_wireless_charger;
+	} wireless_charger;
 		struct tcp_ny_cable_type cable_type;
 	};
 };
@@ -888,6 +896,9 @@ extern uint8_t tcpm_inquire_pd_data_role(
 extern uint8_t tcpm_inquire_pd_power_role(
 	struct tcpc_device *tcpc);
 
+extern uint8_t tcpm_inquire_pd_state_curr(
+	struct tcpc_device *tcpc);
+
 extern uint8_t tcpm_inquire_pd_vconn_role(
 	struct tcpc_device *tcpc);
 
@@ -1394,6 +1405,12 @@ static inline uint8_t tcpm_inquire_pd_data_role(
 }
 
 static inline uint8_t tcpm_inquire_pd_power_role(
+	struct tcpc_device *tcpc)
+{
+	return 0;
+}
+
+static inline uint8_t tcpm_inquire_pd_state_curr(
 	struct tcpc_device *tcpc)
 {
 	return 0;
