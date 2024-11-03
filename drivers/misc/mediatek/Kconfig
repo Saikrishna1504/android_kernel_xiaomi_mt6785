@@ -8,6 +8,24 @@ config MTK_PLATFORM
 config ARCH_MTK_PROJECT
 	string "MTK project name"
 
+config BACKLIGHT_SUPPORT_2047_FEATURE
+        bool "enable backlight level 2047"
+        default n
+        help
+          If unsure, set N.
+
+config ADB_WRITE_CMD_FEATURE
+        bool "enable adb write cmd feature"
+        default n
+        help
+          If unsure, set N.
+          
+config ADB_WRITE_PARAM_FEATURE
+        bool "enable adb write param feature"
+        default n
+        help
+          If unsure, set N.
+
 config FPGA_EARLY_PORTING
 	bool "MTK FPGA EARLY PORTING"
 	help
@@ -344,7 +362,6 @@ source "drivers/misc/mediatek/trusted_mem/Kconfig"
 source "drivers/misc/mediatek/geniezone/Kconfig"
 source "drivers/misc/mediatek/tee_sanity/Kconfig"
 source "drivers/misc/mediatek/masp/Kconfig"
-source "drivers/misc/mediatek/mtee/Kconfig"
 endmenu # Security
 
 menu "Other Peripherals"
@@ -511,3 +528,5 @@ source "drivers/misc/mediatek/ext_gic/Kconfig"
 source "drivers/misc/mediatek/cirq/Kconfig"
 source "drivers/misc/mediatek/timer/Kconfig"
 endmenu # Misc
+
+source "drivers/misc/mediatek/boot/Kconfig"
