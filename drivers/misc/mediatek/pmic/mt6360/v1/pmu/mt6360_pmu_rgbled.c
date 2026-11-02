@@ -1,7 +1,19 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
-* Copyright (C) 2021 MediaTek Inc.
-*/
+ *  drivers/misc/mediatek/pmic/mt6360/mt6360_pmu_rgbled.c
+ *  Driver for MT6360 PMU RGBLed part
+ *
+ *  Copyright (C) 2018 Mediatek Technology Inc.
+ *  cy_huang <cy_huang@richtek.com>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License version 2 as
+ *  published by the Free Software Foundation.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *  See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 #include <linux/init.h>
 #include <linux/module.h>
@@ -125,7 +137,7 @@ struct rgbled_reg_val {
 	}
 
 static const struct rgbled_reg_val rgbled_init_data[] = {
-	RGBLED_REG_VAL(0x00,  MT6360_PMU_RGB_EN),
+	RGBLED_REG_VAL(0x08,  MT6360_PMU_RGB_EN),
 	RGBLED_REG_VAL(0xca,  MT6360_PMU_RGB1_ISNK),
 	RGBLED_REG_VAL(0xca,  MT6360_PMU_RGB2_ISNK),
 	RGBLED_REG_VAL(0xca,  MT6360_PMU_RGB3_ISNK),
@@ -920,6 +932,7 @@ static void mt6360_led_bright_set(
 				dev_get_drvdata(led->dev->parent);
 	int led_index = mt6360_led_get_index(led);
 	uint8_t reg_addr = 0, reg_mask = 0xf, reg_shift = 0, en_mask = 0;
+	uint8_t cur_level = 0;
 	int ret = 0;
 
 	switch (led_index) {
@@ -941,22 +954,33 @@ static void mt6360_led_bright_set(
 		reg_mask = 0x1f;
 		break;
 	}
+	if (bright && led_index == MT6360_LED_1)
+		cur_level = (bright & reg_mask)- 1;
+	else
+		cur_level = (bright & reg_mask);
 
 	ret = mt6360_pmu_reg_update_bits(rgbled_info->mpi, reg_addr,
-			reg_mask, (bright & reg_mask) << reg_shift);
+			reg_mask, cur_level << reg_shift);
 	if (ret < 0) {
 		dev_err(led->dev, "update brightness fail\n");
 		return;
 	}
 
 	if (!bright) {
+		cancel_delayed_work_sync(&rgbled_info->dwork);
+		led->blink_delay_on = 0;
+		led->blink_delay_off = 0;
+		mt6360_rgbled_change_mode(led, MT_LED_CC_MODE);
 		ret = mt6360_pmu_reg_update_bits(
 			rgbled_info->mpi, MT6360_PMU_RGB_EN,
 			en_mask, ~en_mask);
 		if (ret < 0)
 			dev_err(led->dev, "update enable bit fail\n");
-	} else
+	} else {
+		if (!led->blink_delay_on || !led->blink_delay_off)
+			mt6360_rgbled_change_mode(led, MT_LED_CC_MODE);
 		mt6360_led_enable_dwork(led);
+	}
 }
 
 static enum led_brightness mt6360_led_bright_get(struct led_classdev *led)
@@ -1075,7 +1099,7 @@ static inline int mt6360_led_config_pwm(struct led_classdev *led,
 static int mt6360_led_blink_set(struct led_classdev *led,
 	unsigned long *delay_on, unsigned long *delay_off)
 {
-	int mode_sel = MT_LED_PWM_MODE;
+	int mode_sel = MT_LED_BREATH_MODE;
 	int led_index = mt6360_led_get_index(led);
 	int ret = 0;
 
@@ -1096,6 +1120,15 @@ static int mt6360_led_blink_set(struct led_classdev *led,
 	if (ret < 0)
 		dev_err(led->dev, "%s: change mode fail\n", __func__);
 
+	led->blink_delay_on = *delay_on;
+	led->blink_delay_off = *delay_off;
+	if (!led->brightness) {
+		led->brightness = led->max_brightness;
+		mt6360_led_bright_set(led, led->brightness);
+	} else {
+		mt6360_led_enable_dwork(led);
+	}
+
 	return ret;
 }
 
@@ -1103,7 +1136,7 @@ static struct mt6360_pmu_rgbled_info mt6360_led_info[MT6360_LED_MAX] = {
 	{
 		.l_info = {
 			.led = {
-				.max_brightness = 12,
+				.max_brightness = 13,
 				.brightness_set = mt6360_led_bright_set,
 				.brightness_get = mt6360_led_bright_get,
 				.blink_set = mt6360_led_blink_set,
