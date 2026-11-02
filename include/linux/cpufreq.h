@@ -441,6 +441,7 @@ int cpufreq_generic_suspend(struct cpufreq_policy *policy);
 #else
 static inline void cpufreq_suspend(void) {}
 static inline void cpufreq_resume(void) {}
+#define CPUFREQ_THERMAL	(2)
 #endif
 
 /*********************************************************************
