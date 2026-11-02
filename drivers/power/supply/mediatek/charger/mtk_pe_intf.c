@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 
 #include <linux/device.h>
@@ -74,7 +83,7 @@ static int pe_set_mivr(struct charger_manager *pinfo, int uV)
 			ret = charger_dev_set_mivr(pinfo->chg2_dev,
 				uV + pinfo->data.slave_mivr_diff);
 			if (ret < 0)
-				pr_info("%s: chg2 failed, ret = %d\n", __func__,
+				pr_err("%s: chg2 failed, ret = %d\n", __func__,
 					ret);
 		}
 	}
@@ -178,7 +187,6 @@ static int pe_increase_ta_vchr(struct charger_manager *pinfo, u32 vchr_target)
 	int vchr_before, vchr_after;
 	u32 retry_cnt = 0;
 	bool chg2_chip_enabled = false;
-	u32 ibus_before = 0, ibus_after = 0;
 
 	do {
 		if (pinfo->chg2_dev) {
@@ -189,39 +197,25 @@ static int pe_increase_ta_vchr(struct charger_manager *pinfo, u32 vchr_target)
 		}
 
 		vchr_before = pe_get_vbus();
-		ret = charger_dev_get_ibus(pinfo->chg1_dev, &ibus_before);
-		if (ret < 0)
-			chr_err("%s: get ibus fail\n", __func__);
-
 		__pe_increase_ta_vchr(pinfo);
 		vchr_after = pe_get_vbus();
-		ret = charger_dev_get_ibus(pinfo->chg1_dev, &ibus_after);
-		if (ret < 0)
-			chr_err("%s: get ibus fail\n", __func__);
 
 		if (abs(vchr_after - vchr_target) <= 1000000) {
 			chr_info("%s: OK\n", __func__);
-			ret = 0;
 			return ret;
 		}
-
-		if (abs(vchr_after - vchr_before) >= 500000) {
-			chr_err("%s: V drop out of range, ibus = (%d, %d), skip pe\n",
-				__func__, ibus_before / 1000, ibus_after / 1000);
-			break;
-		}
-		chr_err("%s: retry, cnt = %d, vchr = (%d, %d), ibus = (%d, %d), vchr_target = %d\n",
-			__func__, retry_cnt, vchr_before / 1000, vchr_after / 1000,
-			ibus_before / 1000, ibus_after / 1000, vchr_target / 1000);
+		chr_err("%s: retry, cnt = %d, vchr = (%d, %d), vchr_target = %d\n",
+			__func__, retry_cnt, vchr_before / 1000,
+			vchr_after / 1000, vchr_target / 1000);
 
 		retry_cnt++;
 	} while (mt_get_charger_type() != CHARGER_UNKNOWN && retry_cnt < 3 &&
 		pinfo->enable_hv_charging && cancel_pe(pinfo) != true);
 
 	ret = -EIO;
-	chr_err("%s: retry, cnt = %d, vchr = (%d, %d), ibus = (%d, %d), vchr_target = %d\n",
-		__func__, retry_cnt, vchr_before / 1000, vchr_after / 1000,
-		ibus_before / 1000, ibus_after / 1000, vchr_target / 1000);
+	chr_err("%s: failed, vchr = (%d, %d), vchr_target = %d\n",
+		__func__, vchr_before / 1000, vchr_after / 1000,
+		vchr_target / 1000);
 
 	return ret;
 }
@@ -230,6 +224,7 @@ static int pe_detect_ta(struct charger_manager *pinfo)
 {
 	int ret = 0;
 	struct mtk_pe *pe = &pinfo->pe;
+	struct mt_charger	*mt_chg = power_supply_get_drvdata(pinfo->usb_psy);
 
 	chr_debug("%s: starts\n", __func__);
 
@@ -243,6 +238,7 @@ static int pe_detect_ta(struct charger_manager *pinfo)
 
 	if (ret == 0) {
 		pe->is_connect = true;
+		mt_chg->usb_desc.type = POWER_SUPPLY_TYPE_USB_HVDCP;
 		chr_info("%s: OK, is_connect = %d\n", __func__,
 			pe->is_connect);
 		return ret;
@@ -301,8 +297,7 @@ _err:
 
 int mtk_pe_init(struct charger_manager *pinfo)
 {
-	//wakeup_source_init(pinfo->pe.suspend_lock, "PE+ suspend wakelock");
-	pinfo->pe.suspend_lock = wakeup_source_register(NULL, "PE+ suspend wakelock");
+	wakeup_source_init(&pinfo->pe.suspend_lock, "PE+ suspend wakelock");
 	mutex_init(&pinfo->pe.access_lock);
 	mutex_init(&pinfo->pe.pmic_sync_lock);
 
@@ -371,7 +366,7 @@ int mtk_pe_check_charger(struct charger_manager *pinfo)
 	struct mtk_pe *pe = &pinfo->pe;
 
 	if (!pinfo->enable_hv_charging) {
-		pr_info("%s: hv charging is disabled\n", __func__);
+		pr_debug("%s: hv charging is disabled\n", __func__);
 		if (pe->is_connect) {
 			pe_leave(pinfo, true);
 			pe->to_check_chr_type = true;
@@ -394,7 +389,7 @@ int mtk_pe_check_charger(struct charger_manager *pinfo)
 
 	/* Lock */
 	mutex_lock(&pe->access_lock);
-	__pm_stay_awake(pe->suspend_lock);
+	__pm_stay_awake(&pe->suspend_lock);
 
 	chr_debug("%s: starts\n", __func__);
 
@@ -433,7 +428,7 @@ int mtk_pe_check_charger(struct charger_manager *pinfo)
 	pe->to_check_chr_type = false;
 
 	/* Unlock */
-	__pm_relax(pe->suspend_lock);
+	__pm_relax(&pe->suspend_lock);
 	mutex_unlock(&pe->access_lock);
 	chr_info("%s: OK, to_check_chr_type = %d\n",
 		__func__, pe->to_check_chr_type);
@@ -442,7 +437,7 @@ int mtk_pe_check_charger(struct charger_manager *pinfo)
 
 _err:
 	/* Unlock */
-	__pm_relax(pe->suspend_lock);
+	__pm_relax(&pe->suspend_lock);
 	mutex_unlock(&pe->access_lock);
 	chr_info("%s: stop, SOC = %d, to_check_chr_type = %d, chr_type = %d, ret = %d\n",
 		__func__, battery_get_soc(), pe->to_check_chr_type,
@@ -477,7 +472,7 @@ int mtk_pe_start_algorithm(struct charger_manager *pinfo)
 
 	/* Lock */
 	mutex_lock(&pe->access_lock);
-	__pm_stay_awake(pe->suspend_lock);
+	__pm_stay_awake(&pe->suspend_lock);
 
 	chr_debug("%s: starts\n", __func__);
 
@@ -538,7 +533,7 @@ int mtk_pe_start_algorithm(struct charger_manager *pinfo)
 		(chr_volt - pe->ta_vchr_org) / 1000);
 	chr_info("%s: OK\n", __func__);
 
-	__pm_relax(pe->suspend_lock);
+	__pm_relax(&pe->suspend_lock);
 	mutex_unlock(&pe->access_lock);
 	return ret;
 
@@ -550,7 +545,7 @@ _out:
 		__func__, pe->ta_vchr_org / 1000, chr_volt / 1000,
 		(chr_volt - pe->ta_vchr_org) / 1000);
 
-	__pm_relax(pinfo->pe.suspend_lock);
+	__pm_relax(&pinfo->pe.suspend_lock);
 	mutex_unlock(&pinfo->pe.access_lock);
 
 	return ret;
@@ -588,24 +583,24 @@ int mtk_pe_set_charging_current(struct charger_manager *pinfo,
 void mtk_pe_set_to_check_chr_type(struct charger_manager *pinfo, bool check)
 {
 	mutex_lock(&pinfo->pe.access_lock);
-	__pm_stay_awake(pinfo->pe.suspend_lock);
+	__pm_stay_awake(&pinfo->pe.suspend_lock);
 
 	chr_info("%s: check = %d\n", __func__, check);
 	pinfo->pe.to_check_chr_type = check;
 
-	__pm_relax(pinfo->pe.suspend_lock);
+	__pm_relax(&pinfo->pe.suspend_lock);
 	mutex_unlock(&pinfo->pe.access_lock);
 }
 
 void mtk_pe_set_is_enable(struct charger_manager *pinfo, bool enable)
 {
 	mutex_lock(&pinfo->pe.access_lock);
-	__pm_stay_awake(pinfo->pe.suspend_lock);
+	__pm_stay_awake(&pinfo->pe.suspend_lock);
 
 	chr_info("%s: enable = %d\n", __func__, enable);
 	pinfo->pe.is_enabled = enable;
 
-	__pm_relax(pinfo->pe.suspend_lock);
+	__pm_relax(&pinfo->pe.suspend_lock);
 	mutex_unlock(&pinfo->pe.access_lock);
 }
 

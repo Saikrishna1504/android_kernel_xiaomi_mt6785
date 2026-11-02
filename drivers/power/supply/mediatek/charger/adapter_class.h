@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2015 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ */
 
 #ifndef LINUX_POWER_ADAPTER_CLASS_H
 #define LINUX_POWER_ADAPTER_CLASS_H
@@ -39,6 +48,8 @@ enum adapter_event {
 	MTK_PD_CONNECT_PE_READY_SNK_APDO,
 	MTK_PD_CONNECT_TYPEC_ONLY_SNK,
 	MTK_TYPEC_WD_STATUS,
+	MTK_RA_DETECT,
+	MTK_WIRELESS_CHARGER,
 	MTK_TYPEC_HRESET_STATUS,
 };
 

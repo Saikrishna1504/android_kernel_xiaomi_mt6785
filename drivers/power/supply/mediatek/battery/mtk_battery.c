@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 /*****************************************************************************
  *
@@ -47,6 +56,7 @@
 #include <linux/irqdesc.h>	/*irq_to_desc*/
 #include <linux/mfd/mt6358/core.h> /*mt6358_irq_get_virq*/
 #include <linux/vmalloc.h>
+#include <linux/iio/consumer.h>
 
 
 #include <linux/math64.h> /*div_s64*/
@@ -58,6 +68,7 @@
 #include <mt-plat/mtk_boot.h>
 
 #include <mtk_gauge_class.h>
+#include <mt6359/mtk_gauge.h>
 #include "mtk_battery_internal.h"
 #include <mach/mtk_battery_property.h>
 #include <mtk_gauge_time_service.h>
@@ -119,17 +130,10 @@ static enum power_supply_property battery_props[] = {
 	POWER_SUPPLY_PROP_CHARGE_FULL,
 	POWER_SUPPLY_PROP_CHARGE_COUNTER,
 	POWER_SUPPLY_PROP_TEMP,
-	POWER_SUPPLY_PROP_CAPACITY_LEVEL,
-	POWER_SUPPLY_PROP_TIME_TO_FULL_NOW,
+	POWER_SUPPLY_PROP_INPUT_SUSPEND,
+	POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT,
+	POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX,
 	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
-};
-
-/* boot mode */
-struct tag_bootmode {
-	u32 size;
-	u32 tag;
-	u32 bootmode;
-	u32 boottype;
 };
 
 /* weak function */
@@ -186,13 +190,13 @@ int __attribute__ ((weak))
 
 void __attribute__ ((weak)) enable_bat_temp_det(bool en)
 {
-	pr_notice("[%s] not support!\n", __func__);
+	pr_err("[%s] not support!\n", __func__);
 }
 
 unsigned int __attribute__ ((weak)) mt6358_irq_get_virq(struct device *dev,
 							unsigned int hwirq)
 {
-	pr_notice_once("%s: API not ready!\n", __func__);
+	pr_err("%s: API not ready!\n", __func__);
 	return 0;
 }
 
@@ -271,7 +275,7 @@ bool is_battery_init_done(void)
 
 bool is_recovery_mode(void)
 {
-	int boot_mode = battery_get_boot_mode();
+	int boot_mode = get_boot_mode();
 
 	if (is_fg_disabled())
 		return false;
@@ -286,68 +290,12 @@ bool is_recovery_mode(void)
 	return false;
 }
 
-int battery_get_boot_mode(void)
-{
-	struct device *dev = NULL;
-	struct device_node *boot_node = NULL;
-	struct tag_bootmode *tag = NULL;
-	int boot_mode = 11;//UNKNOWN_BOOT
-
-	dev = gm.gdev->dev.parent;
-	if (dev != NULL) {
-		boot_node = of_parse_phandle(dev->of_node, "bootmode", 0);
-		if (!boot_node) {
-			bm_err("%s: failed to get boot mode phandle\n", __func__);
-		} else {
-			tag = (struct tag_bootmode *)of_get_property(boot_node,
-								"atag,boot", NULL);
-			if (!tag)
-				bm_err("%s: failed to get atag,boot\n", __func__);
-			else {
-				boot_mode = tag->bootmode;
-				gm.boot_mode = tag->bootmode;
-			}
-		}
-	}
-	bm_debug("%s: boot mode=%d\n", __func__, boot_mode);
-	return boot_mode;
-}
-
 bool is_fg_disabled(void)
 {
 	return gm.disableGM30;
 }
 
 
-bool set_charge_power_sel(enum CHARGE_SEL select)
-{
-	/* select gm.charge_power_sel to CHARGE_NORMAL ,CHARGE_R1,CHARGE_R2 */
-	/* example: gm.charge_power_sel = CHARGE_NORMAL */
-
-	gm.charge_power_sel = select;
-
-	wakeup_fg_algo_cmd(FG_INTR_KERNEL_CMD,
-		FG_KERNEL_CMD_FORCE_BAT_TEMP, select);
-
-	return 0;
-}
-
-int dump_pseudo100(enum CHARGE_SEL select)
-{
-	int i = 0;
-
-	bm_err("%s:select=%d\n", __func__, select);
-
-	if (select > MAX_CHARGE_RDC || select < 0)
-		return 0;
-
-	for (i = 0; i < MAX_TABLE; i++) {
-		bm_err("%6d\n",
-			fg_table_cust_data.fg_profile[i].r_pseudo100.pseudo[select]);
-	}
-
-	return 0;
-}
 
 int register_battery_notifier(struct notifier_block *nb)
 {
@@ -425,21 +373,103 @@ signed int battery_meter_get_VSense(void)
 		return pmic_get_ibus();
 }
 
-int check_cap_level(int uisoc)
+static int bms_get_property(struct power_supply *psy,
+		enum power_supply_property psp, union power_supply_propval *val)
 {
-	if (uisoc >= 100)
-		return POWER_SUPPLY_CAPACITY_LEVEL_FULL;
-	else if (uisoc >= 80 && uisoc < 100)
-		return POWER_SUPPLY_CAPACITY_LEVEL_HIGH;
-	else if (uisoc >= 20 && uisoc < 80)
-		return POWER_SUPPLY_CAPACITY_LEVEL_NORMAL;
-	else if (uisoc > 0 && uisoc < 20)
-		return POWER_SUPPLY_CAPACITY_LEVEL_LOW;
-	else if (uisoc == 0)
-		return POWER_SUPPLY_CAPACITY_LEVEL_CRITICAL;
-	else
-		return POWER_SUPPLY_CAPACITY_LEVEL_UNKNOWN;
+	//struct mt_charger *mtk_chg = power_supply_get_drvdata(psy);
+	int fgcurrent = 0;
+	bool b_ischarging = 0;
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_ONLINE:
+		val->intval = 1;
+		break;
+	case POWER_SUPPLY_PROP_CURRENT_NOW:
+		b_ischarging = gauge_get_current(&fgcurrent);
+		if (b_ischarging == false)
+			fgcurrent = 0 - fgcurrent;
+
+		val->intval = fgcurrent * 100;
+		break;
+	case POWER_SUPPLY_PROP_VOLTAGE_OCV:
+		val->intval = battery_get_bat_voltage();
+		break;
+	case POWER_SUPPLY_PROP_TEMP:
+		val->intval = battery_get_bat_temperature();
+		val->intval = val->intval * 10;
+        break;
+	case POWER_SUPPLY_PROP_RESISTANCE_ID:
+		switch (gm.battery_id) {
+		case 0:
+			val->intval = 68000;
+			break;
+		case 1:
+			val->intval = 200000;
+			break;
+		case 2:
+			val->intval = 330000;
+			break;
+		default:
+			break;
+		}
+		break;
+	case POWER_SUPPLY_PROP_BATTERY_TYPE:
+		pr_debug("gm.battery_id :%d.\n", gm.battery_id);
+		switch (gm.battery_id) {
+		case 0:
+			val->strval = "g7_nvt";
+			break;
+		case 1:
+			val->strval = "g7_swd_single";
+			break;
+		case 2:
+			val->strval = "g7_swd";
+			break;
+		default:
+			break;
+		}
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL:
+		val->intval = gm.algo_qmax * gm.aging_factor / 100;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		val->intval = 4500000;
+		break;
+	case POWER_SUPPLY_PROP_RESISTANCE:
+		val->intval = 140000;
+		break;
+	case POWER_SUPPLY_PROP_CYCLE_COUNT:
+		val->intval = gm.bat_cycle;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	return 0;
 }
+
+static enum power_supply_property bms_properties[] = {
+	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_CURRENT_NOW,
+	POWER_SUPPLY_PROP_VOLTAGE_OCV,
+	POWER_SUPPLY_PROP_TEMP,
+	POWER_SUPPLY_PROP_RESISTANCE_ID,
+	POWER_SUPPLY_PROP_BATTERY_TYPE,
+	POWER_SUPPLY_PROP_CHARGE_FULL,
+	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+	POWER_SUPPLY_PROP_RESISTANCE,
+	POWER_SUPPLY_PROP_CYCLE_COUNT,
+};
+
+struct bms_data bms_main = {
+	.psd = {
+		.name = "bms",
+		.type = POWER_SUPPLY_TYPE_BMS,
+		.properties = bms_properties,
+		.num_properties = ARRAY_SIZE(bms_properties),
+		.get_property = bms_get_property,
+	},
+};
 
 void battery_update_psd(struct battery_data *bat_data)
 {
@@ -454,6 +484,7 @@ static int battery_get_property(struct power_supply *psy,
 	int ret = 0;
 	int fgcurrent = 0;
 	bool b_ischarging = 0;
+	int input_suspend;
 
 	struct battery_data *data =
 		container_of(psy->desc, struct battery_data, psd);
@@ -461,6 +492,9 @@ static int battery_get_property(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
 		val->intval = data->BAT_STATUS;
+		input_suspend = charger_manager_is_input_suspend();
+		if (input_suspend)
+			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
 		break;
 	case POWER_SUPPLY_PROP_HEALTH:
 		val->intval = data->BAT_HEALTH;/* do not change before*/
@@ -475,14 +509,6 @@ static int battery_get_property(struct power_supply *psy,
 		val->intval = gm.bat_cycle;
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY:
-		/* 1 = META_BOOT, 4 = FACTORY_BOOT 5=ADVMETA_BOOT */
-		/* 6= ATE_factory_boot */
-		if (gm.boot_mode == 1 || gm.boot_mode == 4
-			|| gm.boot_mode == 5 || gm.boot_mode == 6) {
-			val->intval = 75;
-			break;
-		}
-
 		if (gm.fixed_uisoc != 0xffff)
 			val->intval = gm.fixed_uisoc;
 		else
@@ -493,15 +519,13 @@ static int battery_get_property(struct power_supply *psy,
 		if (b_ischarging == false)
 			fgcurrent = 0 - fgcurrent;
 
-		val->intval = fgcurrent * 100;
+		val->intval = -fgcurrent * 100;
 		break;
 	case POWER_SUPPLY_PROP_CURRENT_AVG:
 		val->intval = battery_get_bat_avg_current() * 100;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_FULL:
-		val->intval =
-			fg_table_cust_data.fg_profile[gm.battery_id].q_max
-			* 1000;
+		val->intval = gm.algo_qmax * gm.aging_factor / 100;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
 		val->intval = gm.ui_soc *
@@ -514,64 +538,59 @@ static int battery_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_TEMP:
 		val->intval = gm.tbat_precise;
 		break;
-	case POWER_SUPPLY_PROP_CAPACITY_LEVEL:
-		val->intval = check_cap_level(data->BAT_CAPACITY);
+	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
+		val->intval = charger_manager_is_input_suspend();
 		break;
-	case POWER_SUPPLY_PROP_TIME_TO_FULL_NOW:
-		/* full or unknown must return 0 */
-		ret = check_cap_level(data->BAT_CAPACITY);
-		if ((ret == POWER_SUPPLY_CAPACITY_LEVEL_FULL) ||
-			(ret == POWER_SUPPLY_CAPACITY_LEVEL_UNKNOWN))
-			val->intval = 0;
-		else {
-			int q_max_now = fg_table_cust_data.fg_profile[
-						gm.battery_id].q_max;
-			int remain_ui = 100 - data->BAT_CAPACITY;
-			int remain_mah = remain_ui * q_max_now / 10;
-			int time_to_full = 0;
-
-			gauge_get_current(&fgcurrent);
-
-			if (fgcurrent != 0)
-				time_to_full = remain_mah * 3600 / fgcurrent;
-
-			bm_debug("time_to_full:%d, remain:ui:%d mah:%d, fgcurrent:%d, qmax:%d\n",
-				time_to_full, remain_ui, remain_mah,
-				fgcurrent, q_max_now);
-
-			val->intval = abs(time_to_full);
-		}
-		ret = 0;
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
+		val->intval = charger_manager_get_prop_system_temp_level();
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX:
+		val->intval = charger_manager_get_prop_system_temp_level_max();
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
-		if (check_cap_level(data->BAT_CAPACITY) ==
-			POWER_SUPPLY_CAPACITY_LEVEL_UNKNOWN)
-			val->intval = 0;
-		else {
-			int q_max_mah = 0;
-			int q_max_uah = 0;
-
-			q_max_mah =
-				fg_table_cust_data.fg_profile[
-				gm.battery_id].q_max / 10;
-
-			q_max_uah = q_max_mah * 1000;
-			if (q_max_uah <= 100000) {
-				bm_debug("%s q_max_mah:%d q_max_uah:%d\n",
-					__func__, q_max_mah, q_max_uah);
-				q_max_uah = 100001;
-			}
-			val->intval = q_max_uah;
-		}
+		val->intval = 4500000;
 		break;
-
-
 	default:
 		ret = -EINVAL;
 		break;
 	}
 
 	return ret;
+}
+
+static int battery_set_property(struct power_supply *psy,
+			enum power_supply_property psp,
+			const union power_supply_propval *val)
+{
+	int rc = 0;
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
+		charger_manager_set_input_suspend(val->intval);
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
+		charger_manager_set_prop_system_temp_level(val->intval);
+		break;
+	default:
+		rc = -EINVAL;
+		break;
+	}
+
+	return rc;
+
+}
+
+static int battery_prop_is_writeable(struct power_supply *psy,
+			enum power_supply_property psp)
+{
+	switch (psp) {
+	case POWER_SUPPLY_PROP_INPUT_SUSPEND:
+		return 1;
+	default:
+		break;
+	}
+
+	return 0;
 }
 
 /* battery_data initialization */
@@ -582,15 +601,18 @@ struct battery_data battery_main = {
 		.properties = battery_props,
 		.num_properties = ARRAY_SIZE(battery_props),
 		.get_property = battery_get_property,
-		},
+		.set_property = battery_set_property,
+		.property_is_writeable = battery_prop_is_writeable,
+	},
 
 	.BAT_STATUS = POWER_SUPPLY_STATUS_DISCHARGING,
 	.BAT_HEALTH = POWER_SUPPLY_HEALTH_GOOD,
 	.BAT_PRESENT = 1,
-	.BAT_TECHNOLOGY = POWER_SUPPLY_TECHNOLOGY_LION,
+	.BAT_TECHNOLOGY = POWER_SUPPLY_TECHNOLOGY_LIPO,
 	.BAT_CAPACITY = -1,
 	.BAT_batt_vol = 0,
 	.BAT_batt_temp = 0,
+	.CHG_FULL_STATUS = false,
 };
 
 void evb_battery_init(void)
@@ -598,7 +620,7 @@ void evb_battery_init(void)
 	battery_main.BAT_STATUS = POWER_SUPPLY_STATUS_FULL;
 	battery_main.BAT_HEALTH = POWER_SUPPLY_HEALTH_GOOD;
 	battery_main.BAT_PRESENT = 1;
-	battery_main.BAT_TECHNOLOGY = POWER_SUPPLY_TECHNOLOGY_LION;
+	battery_main.BAT_TECHNOLOGY = POWER_SUPPLY_TECHNOLOGY_LIPO;
 	battery_main.BAT_CAPACITY = 100;
 	battery_main.BAT_batt_vol = 4200;
 	battery_main.BAT_batt_temp = 22;
@@ -656,10 +678,19 @@ void battery_update(struct battery_data *bat_data)
 	struct power_supply *bat_psy = bat_data->psy;
 
 	battery_update_psd(&battery_main);
-	bat_data->BAT_TECHNOLOGY = POWER_SUPPLY_TECHNOLOGY_LION;
+	bat_data->BAT_TECHNOLOGY = POWER_SUPPLY_TECHNOLOGY_LIPO;
 	bat_data->BAT_HEALTH = POWER_SUPPLY_HEALTH_GOOD;
 	bat_data->BAT_PRESENT = 1;
+	if (bat_data->BAT_CAPACITY == 100 && upmu_get_rgs_chrdet() != 0 &&
+		bat_data->BAT_STATUS != POWER_SUPPLY_STATUS_DISCHARGING &&
+		bat_data->CHG_FULL_STATUS == true) {
+		bat_data->BAT_STATUS = POWER_SUPPLY_STATUS_FULL;
+		bm_err("battery_update set FULL! ui:%d chr:%d %d\n",
+			bat_data->BAT_CAPACITY, upmu_get_rgs_chrdet(), bat_data->BAT_STATUS);
 
+		bm_debug("battery_update status: ui:%d chr:%d status%d\n",
+			bat_data->BAT_CAPACITY, upmu_get_rgs_chrdet(), bat_data->BAT_STATUS);
+	}
 #if defined(CONFIG_MTK_DISABLE_GAUGE)
 	return;
 #endif
@@ -672,7 +703,7 @@ void battery_update(struct battery_data *bat_data)
 
 bool is_kernel_power_off_charging(void)
 {
-	int boot_mode = battery_get_boot_mode();
+	int boot_mode = get_boot_mode();
 
 	if (boot_mode == KERNEL_POWER_OFF_CHARGING_BOOT
 	    || boot_mode == LOW_POWER_OFF_CHARGING_BOOT) {
@@ -1044,7 +1075,7 @@ static void dump_daemon_table(struct seq_file *m)
 				ptr[i].mah,
 				ptr[i].voltage,
 				ptr[i].resistance,
-				ptr[i].charge_r.rdc[0],
+				ptr[i].resistance2,
 				ptr[i].percentage);
 		}
 	}
@@ -1059,7 +1090,7 @@ static void dump_daemon_table(struct seq_file *m)
 			ptr[i].mah,
 			ptr[i].voltage,
 			ptr[i].resistance,
-			ptr[i].charge_r.rdc[0],
+			ptr[i].resistance2,
 			ptr[i].percentage);
 
 	}
@@ -1074,7 +1105,7 @@ static void dump_daemon_table(struct seq_file *m)
 			ptr[i].mah,
 			ptr[i].voltage,
 			ptr[i].resistance,
-			ptr[i].charge_r.rdc[0],
+			ptr[i].resistance2,
 			ptr[i].percentage);
 	}
 
@@ -1122,7 +1153,7 @@ static void dump_kernel_table(struct seq_file *m)
 				ptr[i].mah,
 				ptr[i].voltage,
 				ptr[i].resistance,
-				ptr[i].charge_r.rdc[0],
+				ptr[i].resistance2,
 				ptr[i].percentage);
 		}
 	}
@@ -1141,7 +1172,7 @@ static void dump_kernel_table(struct seq_file *m)
 				ptr[i].mah,
 				ptr[i].voltage,
 				ptr[i].resistance,
-				ptr[i].charge_r.rdc[0],
+				ptr[i].resistance2,
 				ptr[i].percentage);
 		}
 	}
@@ -1286,14 +1317,6 @@ static ssize_t store_Battery_Temperature(
 	signed int temp;
 
 	if (kstrtoint(buf, 10, &temp) == 0) {
-
-		if (temp > 58 || temp < -10) {
-			bm_err(
-				"%s: setting tmp:%d!,reject set\n",
-				__func__,
-				temp);
-			return size;
-		}
 
 		gm.fixed_bat_tmp = temp;
 		if (gm.fixed_bat_tmp == 0xffff)
@@ -1464,7 +1487,7 @@ int BattThermistorConverTemp(int Res)
 		TBatt_Value = (((Res - RES2) * TMP1) +
 			((RES1 - Res) * TMP2)) * 10 / (RES1 - RES2);
 	}
-	bm_trace(
+	bm_debug(
 		"[%s] %d %d %d %d %d %d\n",
 		__func__,
 		RES1, RES2, Res, TMP1,
@@ -1491,7 +1514,7 @@ unsigned int TempToBattVolt(int temp, int update)
 		fg_meter_res_value = 0;
 
 #ifdef RBAT_PULL_UP_VOLT_BY_BIF
-	vbif28 = pmic_get_vbif28_volt();
+	vbif28 = mt6359_gauge_get_bif_voltage();
 #endif
 	Vin = (long long)R_NTC * vbif28 * 10;	/* 0.1 mV */
 
@@ -1516,7 +1539,7 @@ unsigned int TempToBattVolt(int temp, int update)
 			(fg_meter_res_value + fg_r_value)) / 10000);
 	}
 
-	bm_notice("[%s] temp %d R_NTC %d V(%lld %lld) I %d CHG %d\n",
+	bm_debug("[%s] temp %d R_NTC %d V(%lld %lld) I %d CHG %d\n",
 		__func__,
 		temp, R_NTC, Vin, V_IR_comp, fg_current_temp, fg_current_state);
 
@@ -1533,7 +1556,7 @@ int BattVoltToTemp(int dwVolt, int volt_cali)
 
 	TRes_temp = (gm.rbat.rbat_pull_up_r * (long long) dwVolt);
 #ifdef RBAT_PULL_UP_VOLT_BY_BIF
-	vbif28 = pmic_get_vbif28_volt() + volt_cali;
+	vbif28 = mt6359_gauge_get_bif_voltage() + volt_cali;
 	delta_v = abs(vbif28 - dwVolt);
 	if (delta_v == 0)
 		delta_v = 1;
@@ -1547,7 +1570,7 @@ int BattVoltToTemp(int dwVolt, int volt_cali)
 	if (vbif28 > 3000 || vbif28 < 2500)
 		bm_err(
 			"[RBAT_PULL_UP_VOLT_BY_BIF] vbif28:%d\n",
-			pmic_get_vbif28_volt());
+			mt6359_gauge_get_bif_voltage());
 #else
 	delta_v = abs(gm.rbat.rbat_pull_up_volt - dwVolt);
 	if (delta_v == 0)
@@ -1581,7 +1604,7 @@ int BattVoltToTemp(int dwVolt, int volt_cali)
 		sBaTTMP = BattThermistorConverTemp((int)TRes -
 		gm.rbat.bif_ntc_r);
 
-	bm_notice(
+	bm_debug(
 		"[%s] %d %d %d %d\n",
 		__func__,
 		dwVolt, gm.rbat.rbat_pull_up_r,
@@ -1674,7 +1697,7 @@ int force_get_tbat_internal(bool update)
 #ifdef CONFIG_MTK_BIF_SUPPORT
 		/*	CHARGING_CMD_GET_BIF_TBAT need fix */
 #endif
-		bm_notice("[force_get_tbat] %d,%d,%d,%d,%d,%d r:%d %d %d\n",
+		bm_debug("[force_get_tbat] %d,%d,%d,%d,%d,%d r:%d %d %d\n",
 		bat_temperature_volt_temp, bat_temperature_volt,
 		fg_current_state, fg_current_temp,
 		fg_r_value, bat_temperature_val,
@@ -1712,7 +1735,7 @@ int force_get_tbat_internal(bool update)
 					pre_fg_r_value,
 					pre_bat_temperature_val2);
 				/*pmic_auxadc_debug(1);*/
-				//WARN_ON_ONCE(1);
+				WARN_ON_ONCE(1);
 			}
 
 			pre_bat_temperature_volt_temp =
@@ -1723,7 +1746,7 @@ int force_get_tbat_internal(bool update)
 			pre_fg_r_value = fg_r_value;
 			pre_bat_temperature_val2 = bat_temperature_val;
 			pre_time = ctime;
-			bm_trace(
+			bm_debug(
 			"[force_get_tbat] current:%d,%d,%d,%d,%d,%d pre:%d,%d,%d,%d,%d,%d time:%d\n",
 			bat_temperature_volt_temp, bat_temperature_volt,
 			fg_current_state, fg_current_temp,
@@ -1947,10 +1970,6 @@ int wakeup_fg_algo(unsigned int flow_state)
 		return 0;
 	}
 
-	zcv_filter_add(&gm.zcvf);
-	zcv_filter_dump(&gm.zcvf);
-	zcv_check(&gm.zcvf);
-
 	gm3_log_notify(flow_state);
 
 	if (gm.g_fgd_pid != 0) {
@@ -2117,7 +2136,7 @@ void fg_ocv_query_soc(int ocv)
 		FG_INTR_KERNEL_CMD, FG_KERNEL_CMD_REQ_ALGO_DATA,
 		ocv);
 
-	bm_trace("[%s] ocv:%d\n",
+	bm_debug("[%s] ocv:%d\n",
 		__func__, ocv);
 }
 
@@ -2346,128 +2365,7 @@ void exec_BAT_EC(int cmd, int param)
 			}
 		}
 		break;
-	case 600:
-		{
-			fg_cust_data.aging_diff_max_threshold = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, aging_diff_max_threshold:%d\n",
-				cmd, param);
-		}
-		break;
-	case 601:
-		{
-			fg_cust_data.aging_diff_max_level = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, aging_diff_max_level:%d\n",
-				cmd, param);
-		}
-		break;
-	case 602:
-		{
-			fg_cust_data.aging_factor_t_min = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, aging_factor_t_min:%d\n",
-				cmd, param);
-		}
-		break;
-	case 603:
-		{
-			fg_cust_data.cycle_diff = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, cycle_diff:%d\n",
-				cmd, param);
-		}
-		break;
-	case 604:
-		{
-			fg_cust_data.aging_count_min = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, aging_count_min:%d\n",
-				cmd, param);
-		}
-		break;
-	case 605:
-		{
-			fg_cust_data.default_score = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, default_score:%d\n",
-				cmd, param);
-		}
-		break;
-	case 606:
-		{
-			fg_cust_data.default_score_quantity = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, default_score_quantity:%d\n",
-				cmd, param);
-		}
-		break;
-	case 607:
-		{
-			fg_cust_data.fast_cycle_set = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, fast_cycle_set:%d\n",
-				cmd, param);
-		}
-		break;
-	case 608:
-		{
-			fg_cust_data.level_max_change_bat = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, level_max_change_bat:%d\n",
-				cmd, param);
-		}
-		break;
-	case 609:
-		{
-			fg_cust_data.diff_max_change_bat = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, diff_max_change_bat:%d\n",
-				cmd, param);
-		}
-		break;
-	case 610:
-		{
-			fg_cust_data.aging_tracking_start = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, aging_tracking_start:%d\n",
-				cmd, param);
-		}
-		break;
-	case 611:
-		{
-			fg_cust_data.max_aging_data = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, max_aging_data:%d\n",
-				cmd, param);
-		}
-		break;
-	case 612:
-		{
-			fg_cust_data.max_fast_data = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, max_fast_data:%d\n",
-				cmd, param);
-		}
-		break;
-	case 613:
-		{
-			fg_cust_data.fast_data_threshold_score = param;
-			bm_err(
-				"exe_BAT_EC cmd %d, fast_data_threshold_score:%d\n",
-				cmd, param);
-		}
-		break;
-	case 614:
-		{
-			bm_err(
-				"exe_BAT_EC cmd %d,FG_KERNEL_CMD_AG_LOG_TEST=%d\n",
-				cmd, param);
 
-			fg_test_ag_cmd(99);
-
-		}
-		break;
 	case 701:
 		{
 			fg_cust_data.pseudo1_en = param;
@@ -3251,75 +3149,6 @@ void exec_BAT_EC(int cmd, int param)
 				FG_KERNEL_CMD_AG_LOG_TEST, param);
 		}
 		break;
-	case 797:
-		{
-			gm.soc_decimal_rate = param;
-			bm_err(
-				"exe_BAT_EC cmd %d,soc_decimal_rate=%d\n",
-				cmd, param);
-
-		}
-		break;
-	case 798:
-		{
-			bm_err(
-				"exe_BAT_EC cmd %d,FG_KERNEL_CMD_CHG_DECIMAL_RATE=%d\n",
-				cmd, param);
-
-			gm.soc_decimal_rate = param;
-
-			wakeup_fg_algo_cmd(
-				FG_INTR_KERNEL_CMD,
-				FG_KERNEL_CMD_CHG_DECIMAL_RATE, param);
-		}
-		break;
-	case 799:
-		{
-			bm_err(
-				"exe_BAT_EC cmd %d, Send INTR_CHR_FULL to daemon, force_full =%d\n",
-				cmd, param);
-
-			gm.is_force_full = param;
-			wakeup_fg_algo(FG_INTR_CHR_FULL);
-		}
-		break;
-	case 800:
-		{
-
-			bm_err(
-				"exe_BAT_EC cmd %d, charge_power_sel =%d\n",
-				cmd, param);
-
-			set_charge_power_sel(param);
-		}
-		break;
-	case 801:
-		{
-			bm_err(
-				"exe_BAT_EC cmd %d, charge_power_sel =%d\n",
-				cmd, param);
-
-			dump_pseudo100(param);
-		}
-		break;
-	case 802:
-		{
-			fg_cust_data.zcv_com_vol_limit = param;
-
-			bm_err(
-				"exe_BAT_EC cmd %d,zcv_com_vol_limit =%d\n",
-				cmd, param);
-		}
-		break;
-	case 803:
-		{
-			fg_cust_data.sleep_current_avg = param;
-
-			bm_err(
-				"exe_BAT_EC cmd %d,sleep_current_avg =%d\n",
-				cmd, param);
-		}
-		break;
 
 
 	default:
@@ -3334,7 +3163,7 @@ void exec_BAT_EC(int cmd, int param)
 static ssize_t show_FG_daemon_disable(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace("[FG] show FG disable : %d\n", gm.disableGM30);
+	bm_debug("[FG] show FG disable : %d\n", gm.disableGM30);
 	return sprintf(buf, "%d\n", gm.disableGM30);
 }
 
@@ -3356,7 +3185,7 @@ static DEVICE_ATTR(
 static ssize_t show_FG_meter_resistance(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace(
+	bm_debug(
 		"[FG] show com_fg_meter_resistance : %d\n",
 		fg_cust_data.com_fg_meter_resistance);
 	return sprintf(buf, "%d\n", fg_cust_data.com_fg_meter_resistance);
@@ -3400,7 +3229,7 @@ static DEVICE_ATTR(
 static ssize_t show_FG_nafg_disable(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace("[FG] show nafg disable : %d\n", gm.cmd_disable_nafg);
+	bm_debug("[FG] show nafg disable : %d\n", gm.cmd_disable_nafg);
 	return sprintf(buf, "%d\n", gm.cmd_disable_nafg);
 }
 
@@ -3449,7 +3278,7 @@ static DEVICE_ATTR(
 static ssize_t show_FG_ntc_disable_nafg(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace("[FG]%s: %d\n", __func__, gm.ntc_disable_nafg);
+	bm_debug("[FG]%s: %d\n", __func__, gm.ntc_disable_nafg);
 	return sprintf(buf, "%d\n", gm.ntc_disable_nafg);
 }
 
@@ -3503,7 +3332,7 @@ static DEVICE_ATTR(
 static ssize_t show_uisoc_update_type(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace("[FG] %s : %d\n",
+	bm_debug("[FG] %s : %d\n",
 		__func__,
 		fg_cust_data.uisoc_update_type);
 	return sprintf(buf, "%d\n", fg_cust_data.uisoc_update_type);
@@ -3594,8 +3423,8 @@ static ssize_t store_FG_daemon_log_level(
 				val
 			);
 
-			gm.d_log_level = val;
-			gm.log_level = val;
+			gm.d_log_level = 0;
+			gm.log_level = 0;
 		}
 		if (val >= 7)
 			gauge_coulomb_set_log_level(3);
@@ -3614,7 +3443,7 @@ static DEVICE_ATTR(FG_daemon_log_level, 0664,
 static ssize_t show_shutdown_cond_enable(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace(
+	bm_debug(
 		"[FG] %s : %d\n",
 		__func__,
 		get_shutdown_cond_flag());
@@ -3658,7 +3487,7 @@ static DEVICE_ATTR(
 static ssize_t show_reset_battery_cycle(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace("[FG] %s : %d\n",
+	bm_debug("[FG] %s : %d\n",
 		__func__,
 		gm.is_reset_battery_cycle);
 	return sprintf(buf, "%d\n", gm.is_reset_battery_cycle);
@@ -3704,7 +3533,7 @@ static DEVICE_ATTR(
 static ssize_t show_reset_aging_factor(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
-	bm_trace("[FG] %s : %d\n",
+	bm_debug("[FG] %s : %d\n",
 		__func__,
 		gm.is_reset_aging_factor);
 	return sprintf(buf, "%d\n", gm.is_reset_aging_factor);
@@ -3731,7 +3560,7 @@ static ssize_t store_reset_aging_factor(
 		}
 		if (val == 0)
 			gm.is_reset_aging_factor = false;
-		else if (val == 1) {
+		else {
 			gm.is_reset_aging_factor = true;
 			wakeup_fg_algo_cmd(FG_INTR_KERNEL_CMD,
 				FG_KERNEL_CMD_RESET_AGING_FACTOR, 0);
@@ -3807,98 +3636,6 @@ static ssize_t store_BAT_EC(
 	return size;
 }
 static DEVICE_ATTR(BAT_EC, 0664, show_BAT_EC, store_BAT_EC);
-
-
-
-static ssize_t show_BAT_HEALTH(
-	struct device *dev, struct device_attribute *attr, char *buf)
-{
-	bm_err("%s\n", __func__);
-
-	return 0;
-}
-
-
-static ssize_t store_BAT_HEALTH(
-	struct device *dev, struct device_attribute *attr,
-	const char *buf, size_t size)
-{
-	char copy_str[7], buf_str[350];
-	char *s = buf_str, *pch;
-	/* char *ori = buf_str; */
-	int chr_size = 0;
-	int i = 0, j = 0, count = 0, value[50];
-
-
-	bm_err("%s, size =%d, str=%s\n", __func__, size, buf);
-
-	if (size < 90 || size > 350) {
-		bm_err("%s error, size mismatch\n", __func__);
-		return -1;
-	} else {
-		for (i = 0; i < strlen(buf); i++) {
-			if (buf[i] == ',')
-				j++;
-		}
-		if (j != 46) {
-			bm_err("%s error, invalid input\n", __func__);
-			return -1;
-		}
-	}
-
-	strncpy(buf_str, buf, size);
-	/* bm_err("%s, copy str=%s\n", __func__, buf_str); */
-
-	if (buf != NULL && size != 0) {
-
-		pch = strchr(s, ',');
-		while (pch != NULL) {
-			memset(copy_str, 0, 7);
-			copy_str[6] = '\0';
-
-			chr_size = pch - s;
-			if (count == 0)
-				strncpy(copy_str, s, chr_size);
-			else
-				strncpy(copy_str, s+1, chr_size-1);
-
-			kstrtoint(copy_str, 10, &value[count]);
-			/* bm_err("::%s::count:%d,%d\n", copy_str, count, value[count]); */
-			s = pch;
-			pch = strchr(pch + 1, ',');
-			count++;
-		}
-	}
-
-	if (count == 46) {
-		for (i = 0; i < 43; i++)
-			gm.bh_data.data[i] = value[i];
-
-		for (i = 0; i < 3; i++)
-			gm.bh_data.times[i].tv_sec = value[i+43];
-
-	bm_err("%s count=%d,serial=%d,source=%d,42:%d, value43:[%d, %ld],value45[%d %ld]\n",
-		__func__,
-		count, gm.bh_data.data[0], gm.bh_data.data[1],
-		gm.bh_data.data[42],
-		value[43], gm.bh_data.times[0].tv_sec,
-		value[45], gm.bh_data.times[2].tv_sec);
-
-		wakeup_fg_algo_cmd(
-			FG_INTR_KERNEL_CMD,
-			FG_KERNEL_CMD_SEND_BH_DATA, 0);
-
-		mdelay(4);
-		bm_err("%s wakeup DONE~~~\n", __func__);
-	} else
-		bm_err("%s count=%d, number not match\n", __func__, count);
-
-
-	return size;
-
-}
-
-static DEVICE_ATTR(BAT_HEALTH, 0664, show_BAT_HEALTH, store_BAT_HEALTH);
 
 static ssize_t show_FG_Battery_CurrentConsumption(
 struct device *dev, struct device_attribute *attr,
@@ -3981,23 +3718,26 @@ static int battery_callback(
 	switch (event) {
 	case CHARGER_NOTIFY_EOC:
 		{
-/* CHARGING FULL */
+			/* CHARGING FULL */
 			notify_fg_chr_full();
+			battery_main.CHG_FULL_STATUS = true;
+			battery_update(&battery_main);
 		}
 		break;
 	case CHARGER_NOTIFY_START_CHARGING:
 		{
-/* START CHARGING */
+			/* START CHARGING */
 			fg_sw_bat_cycle_accu();
-
+			battery_main.CHG_FULL_STATUS = false;
 			battery_main.BAT_STATUS = POWER_SUPPLY_STATUS_CHARGING;
 			battery_update(&battery_main);
 		}
 		break;
 	case CHARGER_NOTIFY_STOP_CHARGING:
 		{
-/* STOP CHARGING */
+			/* STOP CHARGING */
 			fg_sw_bat_cycle_accu();
+			battery_main.CHG_FULL_STATUS = false;
 			battery_main.BAT_STATUS =
 			POWER_SUPPLY_STATUS_DISCHARGING;
 			battery_update(&battery_main);
@@ -4005,16 +3745,18 @@ static int battery_callback(
 		break;
 	case CHARGER_NOTIFY_ERROR:
 		{
-/* charging enter error state */
-		battery_main.BAT_STATUS = POWER_SUPPLY_STATUS_NOT_CHARGING;
-		battery_update(&battery_main);
+			/* charging enter error state */
+			battery_main.CHG_FULL_STATUS = false;
+			battery_main.BAT_STATUS = POWER_SUPPLY_STATUS_NOT_CHARGING;
+			battery_update(&battery_main);
 		}
 		break;
 	case CHARGER_NOTIFY_NORMAL:
 		{
-/* charging leave error state */
-		battery_main.BAT_STATUS = POWER_SUPPLY_STATUS_CHARGING;
-		battery_update(&battery_main);
+			/* charging leave error state */
+			battery_main.CHG_FULL_STATUS = false;
+			battery_main.BAT_STATUS = POWER_SUPPLY_STATUS_CHARGING;
+			battery_update(&battery_main);
 
 		}
 		break;
@@ -4049,7 +3791,7 @@ struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	int adc_out_datas[2] = { 1, 1 };
 
-	bm_notice("%s 32bit IOCTL, cmd=0x%08x\n",
+	bm_debug("%s 32bit IOCTL, cmd=0x%08x\n",
 		__func__, cmd);
 	if (!filp->f_op || !filp->f_op->unlocked_ioctl) {
 		bm_err("%s file has no f_op or no f_op->unlocked_ioctl.\n",
@@ -4069,7 +3811,7 @@ struct file *filp, unsigned int cmd, unsigned long arg)
 	case Set_META_BAT_CAR_TUNE_VALUE:
 	case Set_BAT_DISABLE_NAFG:
 	case Set_CARTUNE_TO_KERNEL: {
-		bm_notice(
+		bm_debug(
 			"%s send to unlocked_ioctl cmd=0x%08x\n",
 			__func__,
 			cmd);
@@ -4100,7 +3842,7 @@ static long adc_cali_ioctl(
 	int temp_car_tune;
 	int isdisNAFG = 0;
 
-	bm_notice("%s enter\n", __func__);
+	bm_debug("%s enter\n", __func__);
 	mutex_lock(&gm.fg_mutex);
 	user_data_addr = (int *)arg;
 	ret = copy_from_user(adc_in_data, user_data_addr, sizeof(adc_in_data));
@@ -4126,9 +3868,9 @@ static long adc_cali_ioctl(
 				*(adc_cali_slop + i) = 1000;
 		}
 		for (i = 0; i < 14; i++)
-			bm_notice("adc_cali_slop[%d] = %d\n", i,
+			bm_debug("adc_cali_slop[%d] = %d\n", i,
 				    *(adc_cali_slop + i));
-		bm_notice("**** unlocked_ioctl : SET_ADC_CALI_Slop Done!\n");
+		bm_debug("**** unlocked_ioctl : SET_ADC_CALI_Slop Done!\n");
 		break;
 
 	case SET_ADC_CALI_Offset:
@@ -4136,9 +3878,9 @@ static long adc_cali_ioctl(
 		ret = copy_from_user(adc_cali_offset, naram_data_addr, 36);
 		g_ADC_Cali = false;
 		for (i = 0; i < 14; i++)
-			bm_notice("adc_cali_offset[%d] = %d\n", i,
+			bm_debug("adc_cali_offset[%d] = %d\n", i,
 				    *(adc_cali_offset + i));
-		bm_notice("**** unlocked_ioctl : SET_ADC_CALI_Offset Done!\n");
+		bm_debug("**** unlocked_ioctl : SET_ADC_CALI_Offset Done!\n");
 		break;
 
 	case SET_ADC_CALI_Cal:
@@ -4151,9 +3893,9 @@ static long adc_cali_ioctl(
 			g_ADC_Cali = false;
 
 		for (i = 0; i < 1; i++)
-			bm_notice("adc_cali_cal[%d] = %d\n", i,
+			bm_debug("adc_cali_cal[%d] = %d\n", i,
 				    *(adc_cali_cal + i));
-		bm_notice("**** unlocked_ioctl : SET_ADC_CALI_Cal Done!\n");
+		bm_debug("**** unlocked_ioctl : SET_ADC_CALI_Cal Done!\n");
 		break;
 
 	case ADC_CHANNEL_READ:
@@ -4177,7 +3919,7 @@ static long adc_cali_ioctl(
 		} else if (adc_in_data[0] == 66)
 			adc_out_data[0] = (battery_get_bat_current()) / 10;
 		else {
-			bm_notice("unknown channel(%d,%d)\n",
+			bm_err("unknown channel(%d,%d)\n",
 				    adc_in_data[0], adc_in_data[1]);
 		}
 
@@ -4193,7 +3935,7 @@ static long adc_cali_ioctl(
 			adc_out_data[1] = 0;	/* success */
 
 		ret = copy_to_user(user_data_addr, adc_out_data, 8);
-		bm_notice(
+		bm_debug(
 			    "**** unlocked_ioctl : Channel %d * %d times = %d\n",
 			    adc_in_data[0], adc_in_data[1], adc_out_data[0]);
 		break;
@@ -4207,7 +3949,7 @@ static long adc_cali_ioctl(
 		else
 			battery_out_data[0] = 0;
 		ret = copy_to_user(user_data_addr, battery_out_data, 4);
-		bm_notice(
+		bm_debug(
 			"unlocked_ioctl : CAL:%d\n", battery_out_data[0]);
 		break;
 #if 0
@@ -4250,7 +3992,7 @@ static long adc_cali_ioctl(
 		else
 			charging_level_data[0] = CHARGE_CURRENT_450_00_MA;
 		wake_up_bat();
-		bm_notice("**** unlocked_ioctl : set_Charger_Current:%d\n",
+		bm_debug("**** unlocked_ioctl : set_Charger_Current:%d\n",
 			    charging_level_data[0]);
 		break;
 #endif
@@ -4263,7 +4005,7 @@ static long adc_cali_ioctl(
 			return -EFAULT;
 		}
 
-		bm_notice("**** unlocked_ioctl :Get_META_BAT_VOL Done!\n");
+		bm_debug("**** unlocked_ioctl :Get_META_BAT_VOL Done!\n");
 		break;
 	case Get_META_BAT_SOC:
 		adc_out_data[0] = battery_get_uisoc();
@@ -4274,7 +4016,7 @@ static long adc_cali_ioctl(
 			return -EFAULT;
 		}
 
-		bm_notice("**** unlocked_ioctl :Get_META_BAT_SOC Done!\n");
+		bm_debug("**** unlocked_ioctl :Get_META_BAT_SOC Done!\n");
 		break;
 
 	case Get_META_BAT_CAR_TUNE_VALUE:
@@ -4287,7 +4029,7 @@ static long adc_cali_ioctl(
 			return -EFAULT;
 		}
 
-		bm_notice("**** unlocked_ioctl :Get_META_BAT_CAR_TUNE_VALUE Done!\n");
+		bm_debug("**** unlocked_ioctl :Get_META_BAT_CAR_TUNE_VALUE Done!\n");
 		break;
 
 	case Set_META_BAT_CAR_TUNE_VALUE:
@@ -4391,7 +4133,7 @@ static const struct file_operations adc_cali_fops = {
 
 
 /*************************************/
-static struct wakeup_source *battery_lock;
+static struct wakeup_source battery_lock;
 static int __init battery_probe(struct platform_device *dev)
 {
 	int ret_device_file = 0;
@@ -4410,19 +4152,19 @@ static int __init battery_probe(struct platform_device *dev)
 	char boot_voltage_tmp[10];
 	int boot_voltage_len = 0;
 
-	battery_lock = wakeup_source_register(NULL, "battery wakelock");
-	__pm_stay_awake(battery_lock);
+	wakeup_source_init(&battery_lock, "battery wakelock");
+	__pm_stay_awake(&battery_lock);
 
 /********* adc_cdev **********/
 	ret = alloc_chrdev_region(&adc_cali_devno, 0, 1, ADC_CALI_DEVNAME);
 	if (ret)
-		bm_notice("Error: Can't Get Major number for adc_cali\n");
+		bm_err("Error: Can't Get Major number for adc_cali\n");
 	adc_cali_cdev = cdev_alloc();
 	adc_cali_cdev->owner = THIS_MODULE;
 	adc_cali_cdev->ops = &adc_cali_fops;
 	ret = cdev_add(adc_cali_cdev, adc_cali_devno, 1);
 	if (ret)
-		bm_notice("adc_cali Error: cdev_add\n");
+		bm_err("adc_cali Error: cdev_add\n");
 	adc_cali_major = MAJOR(adc_cali_devno);
 	adc_cali_class = class_create(THIS_MODULE, ADC_CALI_DEVNAME);
 	class_dev = (struct class_device *)device_create(adc_cali_class,
@@ -4445,6 +4187,17 @@ static int __init battery_probe(struct platform_device *dev)
 	}
 	bm_err("[BAT_probe] power_supply_register Battery Success !!\n");
 #endif
+
+	bms_main.psy =
+		power_supply_register(
+			&(dev->dev), &bms_main.psd, NULL);
+	if (IS_ERR(bms_main.psy)) {
+		bm_err("[BAT_probe] power_supply_register BMS Fail !!\n");
+		ret = PTR_ERR(bms_main.psy);
+		return ret;
+	}
+	bm_err("[BAT_probe] power_supply_register BMS Success !!\n");
+
 	ret = device_create_file(&(dev->dev), &dev_attr_Battery_Temperature);
 	ret = device_create_file(&(dev->dev), &dev_attr_UI_SOC);
 
@@ -4463,8 +4216,6 @@ static int __init battery_probe(struct platform_device *dev)
 		&dev_attr_FG_daemon_disable);
 	ret_device_file = device_create_file(&(dev->dev),
 		&dev_attr_BAT_EC);
-	ret_device_file = device_create_file(&(dev->dev),
-		&dev_attr_BAT_HEALTH);
 	ret_device_file = device_create_file(&(dev->dev),
 		&dev_attr_FG_Battery_CurrentConsumption);
 	ret_device_file = device_create_file(&(dev->dev),
@@ -4556,7 +4307,7 @@ static int __init battery_probe(struct platform_device *dev)
 
 	battery_debug_init();
 
-	__pm_relax(battery_lock);
+	__pm_relax(&battery_lock);
 
 	if (IS_ENABLED(CONFIG_POWER_EXT) || gm.disable_mtkbattery ||
 		IS_ENABLED(CONFIG_MTK_DISABLE_GAUGE)) {
@@ -4623,10 +4374,6 @@ static int battery_suspend(struct platform_device *dev, pm_message_t state)
 
 static int battery_resume(struct platform_device *dev)
 {
-	zcv_filter_add(&gm.zcvf);
-	zcv_filter_dump(&gm.zcvf);
-	zcv_check(&gm.zcvf);
-
 	bm_err("******** %s!! iavg=%d ***GM3 disable:%d %d %d %d***\n",
 		__func__,
 		gm.hw_status.iavg_intr_flag,

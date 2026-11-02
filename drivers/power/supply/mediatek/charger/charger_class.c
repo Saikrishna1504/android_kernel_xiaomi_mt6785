@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 #include <linux/module.h>
 #include <linux/stat.h>
@@ -24,8 +33,7 @@ static ssize_t charger_show_name(struct device *dev,
 		       chg_dev->props.alias_name : "anonymous");
 }
 
-/*
-static int charger_suspend(struct device *dev, pm_message_t state)
+static int __maybe_unused charger_suspend(struct device *dev, pm_message_t state)
 {
 	struct charger_device *chg_dev = to_charger_device(dev);
 
@@ -35,7 +43,7 @@ static int charger_suspend(struct device *dev, pm_message_t state)
 	return 0;
 }
 
-static int charger_resume(struct device *dev)
+static int __maybe_unused charger_resume(struct device *dev)
 {
 	struct charger_device *chg_dev = to_charger_device(dev);
 
@@ -44,7 +52,6 @@ static int charger_resume(struct device *dev)
 
 	return 0;
 }
-*/
 
 static void charger_device_release(struct device *dev)
 {
@@ -368,16 +375,6 @@ int charger_dev_enable_safety_timer(struct charger_device *chg_dev, bool en)
 }
 EXPORT_SYMBOL(charger_dev_enable_safety_timer);
 
-int charger_dev_enable_hz(struct charger_device *chg_dev, bool en)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->enable_hz)
-		return chg_dev->ops->enable_hz(chg_dev, en);
-
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_enable_hz);
-
 int charger_dev_get_adc(struct charger_device *charger_dev,
 	enum adc_channel chan, int *min, int *max)
 {
@@ -388,18 +385,6 @@ int charger_dev_get_adc(struct charger_device *charger_dev,
 	return -ENOTSUPP;
 }
 EXPORT_SYMBOL(charger_dev_get_adc);
-
-int charger_dev_get_adc_accuracy(struct charger_device *charger_dev,
-	enum adc_channel chan, int *min, int *max)
-{
-	if (charger_dev != NULL && charger_dev->ops != NULL &&
-	    charger_dev->ops->get_adc_accuracy)
-		return charger_dev->ops->get_adc_accuracy(charger_dev, chan,
-							  min, max);
-
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_get_adc_accuracy);
 
 int charger_dev_is_safety_timer_enabled(struct charger_device *chg_dev,
 					bool *en)
@@ -509,114 +494,6 @@ int charger_dev_set_direct_charging_vbusov(struct charger_device *chg_dev,
 }
 EXPORT_SYMBOL(charger_dev_set_direct_charging_vbusov);
 
-int charger_dev_set_ibusocp(struct charger_device *chg_dev, u32 uA)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->set_ibusocp)
-		return chg_dev->ops->set_ibusocp(chg_dev, uA);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_set_ibusocp);
-
-int charger_dev_set_vbusovp(struct charger_device *chg_dev, u32 uV)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->set_vbusovp)
-		return chg_dev->ops->set_vbusovp(chg_dev, uV);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_set_vbusovp);
-
-int charger_dev_set_ibatocp(struct charger_device *chg_dev, u32 uA)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->set_ibatocp)
-		return chg_dev->ops->set_ibatocp(chg_dev, uA);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_set_ibatocp);
-
-int charger_dev_set_vbatovp(struct charger_device *chg_dev, u32 uV)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->set_vbatovp)
-		return chg_dev->ops->set_vbatovp(chg_dev, uV);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_set_vbatovp);
-
-int charger_dev_set_vbatovp_alarm(struct charger_device *chg_dev, u32 uV)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->set_vbatovp_alarm)
-		return chg_dev->ops->set_vbatovp_alarm(chg_dev, uV);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_set_vbatovp_alarm);
-
-int charger_dev_reset_vbatovp_alarm(struct charger_device *chg_dev)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->reset_vbatovp_alarm)
-		return chg_dev->ops->reset_vbatovp_alarm(chg_dev);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_reset_vbatovp_alarm);
-
-int charger_dev_set_vbusovp_alarm(struct charger_device *chg_dev, u32 uV)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->set_vbusovp_alarm)
-		return chg_dev->ops->set_vbusovp_alarm(chg_dev, uV);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_set_vbusovp_alarm);
-
-int charger_dev_reset_vbusovp_alarm(struct charger_device *chg_dev)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->reset_vbusovp_alarm)
-		return chg_dev->ops->reset_vbusovp_alarm(chg_dev);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_reset_vbusovp_alarm);
-
-int charger_dev_is_vbuslowerr(struct charger_device *chg_dev, bool *err)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->is_vbuslowerr)
-		return chg_dev->ops->is_vbuslowerr(chg_dev, err);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_is_vbuslowerr);
-
-int charger_dev_init_chip(struct charger_device *chg_dev)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->init_chip)
-		return chg_dev->ops->init_chip(chg_dev);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_init_chip);
-
-int charger_dev_enable_auto_trans(struct charger_device *chg_dev, bool en)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->enable_auto_trans)
-		return chg_dev->ops->enable_auto_trans(chg_dev, en);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_enable_auto_trans);
-
-int charger_dev_set_auto_trans(struct charger_device *chg_dev, u32 uV, bool en)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL &&
-	    chg_dev->ops->set_auto_trans)
-		return chg_dev->ops->set_auto_trans(chg_dev, uV, en);
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_set_auto_trans);
-
 int charger_dev_enable_chg_type_det(struct charger_device *chg_dev, bool en)
 {
 	if (chg_dev != NULL && chg_dev->ops != NULL &&
@@ -627,6 +504,48 @@ int charger_dev_enable_chg_type_det(struct charger_device *chg_dev, bool en)
 }
 EXPORT_SYMBOL(charger_dev_enable_chg_type_det);
 
+int charger_dev_get_hvdcp_type(struct charger_device *chg_dev, u32 *type)
+{
+	if (chg_dev != NULL && chg_dev->ops != NULL &&
+	    chg_dev->ops->get_hvdcp_type)
+		return chg_dev->ops->get_hvdcp_type(chg_dev, type);
+
+	return -ENOTSUPP;
+}
+EXPORT_SYMBOL(charger_dev_get_hvdcp_type);
+
+int charger_dev_get_hvdcp_dpdm_status(
+	struct charger_device *chg_dev, bool *status)
+{
+	if (chg_dev != NULL && chg_dev->ops != NULL &&
+	    chg_dev->ops->get_hvdcp_type)
+		return chg_dev->ops->get_hvdcp_dpdm_status(chg_dev, status);
+
+	return -ENOTSUPP;
+}
+EXPORT_SYMBOL(charger_dev_get_hvdcp_dpdm_status);
+
+int charger_dev_set_hvdcp_dpdm(
+	struct charger_device *chg_dev)
+{
+	if (chg_dev != NULL && chg_dev->ops != NULL &&
+	    chg_dev->ops->get_hvdcp_type)
+		return chg_dev->ops->set_hvdcp_dpdm(chg_dev);
+
+	return -ENOTSUPP;
+}
+EXPORT_SYMBOL(charger_dev_set_hvdcp_dpdm);
+int charger_dev_enable_hvdcp_det(
+	struct charger_device *chg_dev, bool en)
+{
+	if (chg_dev != NULL && chg_dev->ops != NULL &&
+	    chg_dev->ops->enable_hvdcp_det)
+		return chg_dev->ops->enable_hvdcp_det(chg_dev, en);
+
+	return -ENOTSUPP;
+}
+EXPORT_SYMBOL(charger_dev_enable_hvdcp_det);
+
 int charger_dev_enable_otg(struct charger_device *chg_dev, bool en)
 {
 	if (chg_dev != NULL && chg_dev->ops != NULL && chg_dev->ops->enable_otg)
@@ -635,6 +554,17 @@ int charger_dev_enable_otg(struct charger_device *chg_dev, bool en)
 	return -ENOTSUPP;
 }
 EXPORT_SYMBOL(charger_dev_enable_otg);
+
+int charger_dev_check_hv_charging(
+	struct charger_device *chg_dev)
+{
+	if (chg_dev != NULL && chg_dev->ops != NULL &&
+	    chg_dev->ops->check_hv_charging)
+		return chg_dev->ops->check_hv_charging(chg_dev);
+
+	return -ENOTSUPP;
+}
+EXPORT_SYMBOL(charger_dev_check_hv_charging);
 
 int charger_dev_enable_discharge(struct charger_device *chg_dev, bool en)
 {
@@ -776,27 +706,6 @@ int charger_dev_enable_hidden_mode(struct charger_device *charger_dev, bool en)
 }
 EXPORT_SYMBOL(charger_dev_enable_hidden_mode);
 
-int charger_dev_enable_bleed_discharge(struct charger_device *charger_dev,
-				       bool en)
-{
-	if (charger_dev != NULL && charger_dev->ops != NULL &&
-				       charger_dev->ops->enable_bleed_discharge)
-		return charger_dev->ops->enable_bleed_discharge(charger_dev,
-								en);
-
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_enable_bleed_discharge);
-
-int charger_dev_get_ext_chgtyp(struct charger_device *chg_dev)
-{
-	if (chg_dev != NULL && chg_dev->ops != NULL && chg_dev->ops->get_ext_chgtyp)
-		return chg_dev->ops->get_ext_chgtyp(chg_dev);
-
-	return -ENOTSUPP;
-}
-EXPORT_SYMBOL(charger_dev_get_ext_chgtyp);
-
 static DEVICE_ATTR(name, 0444, charger_show_name, NULL);
 
 static struct attribute *charger_class_attrs[] = {
@@ -847,29 +756,26 @@ struct charger_device *charger_device_register(const char *name,
 		const struct charger_ops *ops,
 		const struct charger_properties *props)
 {
-	struct charger_device *chg_dev = NULL;
+	struct charger_device *chg_dev;
 	static struct lock_class_key key;
-	struct srcu_notifier_head *head = NULL;
+	struct srcu_notifier_head *head;
 	int rc;
-	char *charger_name = NULL;
 
 	pr_debug("%s: name=%s\n", __func__, name);
 	chg_dev = kzalloc(sizeof(*chg_dev), GFP_KERNEL);
 	if (!chg_dev)
 		return ERR_PTR(-ENOMEM);
 
-	head = &chg_dev->evt_nh;
-	srcu_init_notifier_head(head);
-	/* Rename srcu's lock to avoid LockProve warning */
-	lockdep_init_map(&(&head->srcu)->dep_map, name, &key, 0);
 	mutex_init(&chg_dev->ops_lock);
 	chg_dev->dev.class = charger_class;
 	chg_dev->dev.parent = parent;
 	chg_dev->dev.release = charger_device_release;
-	charger_name = kasprintf(GFP_KERNEL, "%s", name);
-	dev_set_name(&chg_dev->dev, charger_name);
+	dev_set_name(&chg_dev->dev, name);
 	dev_set_drvdata(&chg_dev->dev, devdata);
-	kfree(charger_name);
+	head = &chg_dev->evt_nh;
+	srcu_init_notifier_head(head);
+	/* Rename srcu's lock to avoid LockProve warning */
+	lockdep_init_map(&(&head->srcu)->dep_map, name, &key, 0);
 
 	/* Copy properties */
 	if (props) {
@@ -917,7 +823,7 @@ static int charger_match_device_by_name(struct device *dev,
 
 struct charger_device *get_charger_by_name(const char *name)
 {
-	struct device *dev = NULL;
+	struct device *dev;
 
 	if (!name)
 		return (struct charger_device *)NULL;
@@ -938,15 +844,11 @@ static int __init charger_class_init(void)
 {
 	charger_class = class_create(THIS_MODULE, "switching_charger");
 	if (IS_ERR(charger_class)) {
-		pr_notice("Unable to create charger class; errno = %ld\n",
+		pr_err("Unable to create charger class; errno = %ld\n",
 			PTR_ERR(charger_class));
 		return PTR_ERR(charger_class);
 	}
 	charger_class->dev_groups = charger_groups;
-	/*
-	charger_class->suspend = charger_suspend;
-	charger_class->resume = charger_resume;
-	*/
 	return 0;
 }
 

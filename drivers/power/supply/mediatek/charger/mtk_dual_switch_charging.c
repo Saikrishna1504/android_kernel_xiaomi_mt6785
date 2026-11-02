@@ -1,16 +1,33 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 #include <linux/device.h>
 #include <linux/errno.h>
 #include <linux/mutex.h>
 #include <linux/platform_device.h>
+#include <linux/power_supply.h>
 
 #include <mt-plat/mtk_boot.h>
 #include "mtk_charger_intf.h"
 #include "mtk_dual_switch_charging.h"
+#include "mtk_charger_init.h"
+
+#define is_between(left, right, value) \
+		(((left) >= (right) && (left) >= (value) \
+			&& (value) >= (right)) \
+		|| ((left) <= (right) && (left) <= (value) \
+			&& (value) <= (right)))
 
 static int _uA_to_mA(int uA)
 {
@@ -68,9 +85,6 @@ static bool dual_swchg_check_pd_leave(struct charger_manager *info)
 	struct mtk_pdc *pd = &info->pdc;
 	int ichg = 0;
 
-	if (info->disable_pd_dual)
-		return true;
-
 	if (pd->pd_cap_max_watt < 10000000)
 		return true;
 
@@ -85,6 +99,67 @@ static bool dual_swchg_check_pd_leave(struct charger_manager *info)
 	return false;
 }
 
+/* enable slave charger when PE+/PE+2.0/QC3/QC2 is connected */
+static bool check_start_dual_charging_status(struct charger_manager *info)
+{
+	struct dual_switch_charging_alg_data *swchgalg = info->algorithm_data;
+
+	if (((mtk_pe20_get_is_enable(info) && mtk_pe20_get_is_connect(info))
+		|| (mtk_pe_get_is_enable(info) && mtk_pe_get_is_connect(info))
+		|| mtk_pe40_get_is_connect(info)
+		|| (mtk_pdc_check_charger(info) && !dual_swchg_check_pd_leave(info))
+		|| info->hvdcp_type == HVDCP_3
+		|| ((swchgalg->vbus_mv > HVDCP2P0_VOLATGE) && (info->hvdcp_type == HVDCP)))) {
+		if (info->swjeita_enable_dual_charging)
+			return true;
+		else
+			return false;
+	} else {
+		return false;
+	}
+}
+
+static int get_cycle_count_cv(struct range_data *range, int threshold,
+		int *index, int *val)
+{
+	int i;
+
+	*index = -EINVAL;
+
+	/*
+	 * If the threshold is lesser than the minimum allowed range,
+	 * return -ENODATA.
+	 */
+	if (threshold < range[0].low_threshold)
+		return -ENODATA;
+
+	/* try to find the matching index */
+	for (i = 0; i < MAX_STEP_CHG_ENTRIES; i++) {
+		if (!range[i].high_threshold && !range[i].low_threshold) {
+			/* First invalid table entry; exit loop */
+			break;
+		}
+
+		if (is_between(range[i].low_threshold,
+			range[i].high_threshold, threshold)) {
+			*index = i;
+			*val = range[i].value;
+			break;
+		}
+	}
+
+	if (*index == -EINVAL) {
+		if (i == MAX_STEP_CHG_ENTRIES) {
+			*index = (i - 1);
+			*val = range[*index].value;
+		}
+	}
+
+	return 0;
+}
+
+#define WIRELESS_HVDCP_CHG_CURRENT	1200000;
+#define WIRELESS_CHG_CDP_CURRENT	800000;
 static void
 dual_swchg_select_charging_current_limit(struct charger_manager *info)
 {
@@ -94,7 +169,9 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 	int ret = 0;
 	bool chg2_chip_enabled = false;
 	bool chg2_enabled = false;
+	struct timespec now;
 
+	get_monotonic_boottime(&now);
 	charger_dev_is_chip_enabled(info->chg2_dev, &chg2_chip_enabled);
 	charger_dev_is_enabled(info->chg2_dev, &chg2_enabled);
 
@@ -135,22 +212,19 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 		goto done;
 	}
 
-	if (info->water_detected) {
-		pdata->input_current_limit = info->data.usb_charger_current;
-		pdata->charging_current_limit = info->data.usb_charger_current;
+	if ((get_boot_mode() == META_BOOT) ||
+	    (get_boot_mode() == ADVMETA_BOOT)) {
+		pdata->input_current_limit = 500000; /* 500mA */
+		chr_err("meta mode set icl 500ma\n");
 		goto done;
 	}
 
-// workaround for mt6768
-//	if ((get_boot_mode() == META_BOOT) ||
-//	    (get_boot_mode() == ADVMETA_BOOT)) {
-//		pdata->input_current_limit = 200000; /* 200mA */
-//		goto done;
-//	}
-
 	if (info->atm_enabled == true && (info->chr_type == STANDARD_HOST ||
 	    info->chr_type == CHARGING_HOST)) {
-		pdata->input_current_limit = 100000; /* 100mA */
+		pdata->input_current_limit = 500000; /* 500mA */
+		pdata->charging_current_limit = 500000; /*500mA*/
+		pdata2->input_current_limit = 0;
+		pdata2->charging_current_limit = 0;
 		goto done;
 	}
 
@@ -219,10 +293,9 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 				info->data.usb_charger_current_configured;
 		}
 
+		/* Slave charger may not have input current control */
+		pdata2->input_current_limit = cur * 1000;
 		if (!dual_swchg_check_pd_leave(info)) {
-			/* Slave charger may not have input current control */
-			pdata2->input_current_limit = cur * 1000;
-
 			switch (swchgalg->state) {
 			case CHR_CC:
 				pdata->charging_current_limit
@@ -238,7 +311,6 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 				break;
 			}
 		}
-
 		chr_info("[%s]vbus:%d input_cur:%d idx:%d current:%d\n",
 			__func__, vbus, cur, idx,
 			info->data.pd_charger_current);
@@ -273,10 +345,15 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 		pdata->charging_current_limit =
 					info->data.non_std_ac_charger_current;
 	} else if (info->chr_type == STANDARD_CHARGER) {
-		pdata->input_current_limit =
-					info->data.ac_charger_input_current;
-		pdata->charging_current_limit =
+		if (timespec_compare(&now, &info->plugintime) >= 0) {
+			pdata->charging_current_limit =
 					info->data.ac_charger_current;
+			pdata->input_current_limit =
+					info->data.ac_charger_input_current;
+		} else {
+			pdata->charging_current_limit = 1000000;
+			pdata->input_current_limit = 1600000;
+		}
 		mtk_pe20_set_charging_current(info,
 					&pdata->charging_current_limit,
 					&pdata->input_current_limit);
@@ -284,15 +361,30 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 					&pdata->charging_current_limit,
 					&pdata->input_current_limit);
 
-		/* Only enable slave charger when PE+/PE+2.0 is connected */
-		if ((mtk_pe20_get_is_enable(info) &&
-		    mtk_pe20_get_is_connect(info))
-		    || (mtk_pe_get_is_enable(info) &&
-		    mtk_pe_get_is_connect(info))) {
+		pdata2->input_current_limit =
+					info->data.chg2_ta_ac_charger_input_current * 2;
 
-			/* Slave charger may not have input current control */
-			pdata2->input_current_limit
-					= info->data.ac_charger_input_current;
+		/* Only enable slave charger when PE+/PE+2.0/QC/QC3 is connected */
+		if (((mtk_pe20_get_is_enable(info) && mtk_pe20_get_is_connect(info))
+			|| (mtk_pe_get_is_enable(info) && mtk_pe_get_is_connect(info))
+			|| info->hvdcp_type == HVDCP_3
+			|| ((swchgalg->vbus_mv > HVDCP2P0_VOLATGE) && (info->hvdcp_type == HVDCP)))
+			&& info->swjeita_enable_dual_charging) {
+
+			pdata->input_current_limit =
+					info->data.chg1_ta_ac_charger_input_current * 2;
+			pdata2->input_current_limit =
+					info->data.chg2_ta_ac_charger_input_current * 2;
+
+			if ((swchgalg->vbus_mv > HVDCP2P0_VOLATGE) &&
+					(info->hvdcp_type == HVDCP)) {
+				pdata->input_current_limit = HVDCP_INPUT_CURRENT_LIMIT;
+				pdata2->input_current_limit = HVDCP_INPUT_CURRENT_LIMIT;
+			} else if ((mtk_pe20_get_is_enable(info) && mtk_pe20_get_is_connect(info))
+				|| (mtk_pe_get_is_enable(info) && mtk_pe_get_is_connect(info))) {
+				pdata->input_current_limit = CHG1_INPUT_CURRENT_LIMIT_PE;
+				pdata2->input_current_limit = CHG2_INPUT_CURRENT_LIMIT_PE;
+			}
 
 			switch (swchgalg->state) {
 			case CHR_CC:
@@ -300,6 +392,15 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 					= info->data.chg1_ta_ac_charger_current;
 				pdata2->charging_current_limit
 					= info->data.chg2_ta_ac_charger_current;
+				if (info->wireless_status == WIRELESS_CHG_HVDCP ||
+					((swchgalg->vbus_mv > HVDCP2P0_VOLATGE) &&
+					(info->hvdcp_type == HVDCP))) {
+					//wireless hvdcp support 9V/1.5A,set total current 2.4A
+					pdata->charging_current_limit
+						= WIRELESS_HVDCP_CHG_CURRENT;
+					pdata2->charging_current_limit
+						= WIRELESS_HVDCP_CHG_CURRENT;
+				}
 				break;
 			case CHR_TUNING:
 				pdata->charging_current_limit
@@ -320,23 +421,13 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 				info->data.apple_1_0a_charger_current;
 		pdata->charging_current_limit =
 				info->data.apple_1_0a_charger_current;
+		if (info->wireless_status == WIRELESS_CHG_CDP)
+			pdata->charging_current_limit = WIRELESS_CHG_CDP_CURRENT;
 	} else if (info->chr_type == APPLE_2_1A_CHARGER) {
 		pdata->input_current_limit =
 				info->data.apple_2_1a_charger_current;
 		pdata->charging_current_limit =
 				info->data.apple_2_1a_charger_current;
-	}
-
-	if (info->enable_sw_jeita) {
-		if (IS_ENABLED(CONFIG_USBIF_COMPLIANCE)
-		    && info->chr_type == STANDARD_HOST)
-			pr_debug("USBIF & STAND_HOST skip current check\n");
-		else {
-			if (info->sw_jeita.sm == TEMP_T0_TO_T1) {
-				pdata->input_current_limit = 500000;
-				pdata->charging_current_limit = 350000;
-			}
-		}
 	}
 
 	/*
@@ -422,7 +513,7 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 
 	if (pdata->input_current_limit_by_aicl != -1 &&
 	    !mtk_pe20_get_is_connect(info) && !mtk_pe_get_is_connect(info) &&
-	    !mtk_is_TA_support_pd_pps(info)) {
+	    !mtk_is_TA_support_pd_pps(info) && info->hvdcp_type == HVDCP_NULL) {
 		if (pdata->input_current_limit_by_aicl <
 		    pdata->input_current_limit)
 			pdata->input_current_limit =
@@ -435,7 +526,7 @@ done:
 		pdata2->input_current_limit = pdata2->input_current_limit / 2;
 	}
 
-	pr_notice("force:%d %d thermal:(%d %d,%d %d)(%d %d %d)setting:(%d %d)(%d %d)",
+	pr_debug("force:%d %d thermal:(%d %d,%d %d)(%d %d %d)setting:(%d %d)(%d %d)",
 		_uA_to_mA(pdata->force_charging_current),
 		_uA_to_mA(pdata2->force_charging_current),
 		_uA_to_mA(pdata->thermal_input_current_limit),
@@ -450,22 +541,19 @@ done:
 		_uA_to_mA(pdata2->input_current_limit),
 		_uA_to_mA(pdata2->charging_current_limit));
 
-	pr_notice("type:%d usb_unlimited:%d usbif:%d usbsm:%d aicl:%d atm:%d parallel:%d\n",
+	pr_debug("type:%d usb_unlimited:%d usbif:%d usbsm:%d aicl:%d atm:%d parallel:%d jeita_enable_dual:%d\n",
 		info->chr_type, info->usb_unlimited,
 		IS_ENABLED(CONFIG_USBIF_COMPLIANCE), info->usb_state,
 		_uA_to_mA(pdata->input_current_limit_by_aicl),
-		info->atm_enabled, info->data.parallel_vbus);
+		info->atm_enabled, info->data.parallel_vbus, info->swjeita_enable_dual_charging);
 
 	charger_dev_set_input_current(info->chg1_dev,
 					pdata->input_current_limit);
+
 	charger_dev_set_charging_current(info->chg1_dev,
 					pdata->charging_current_limit);
 
-	if ((mtk_pe20_get_is_enable(info) && mtk_pe20_get_is_connect(info))
-	    || (mtk_pe_get_is_enable(info) && mtk_pe_get_is_connect(info))
-	    || mtk_pe40_get_is_connect(info)
-	    || (mtk_pdc_check_charger(info) &&
-		!dual_swchg_check_pd_leave(info))) {
+	if (check_start_dual_charging_status(info)) {
 		if (chg2_chip_enabled) {
 			charger_dev_set_input_current(info->chg2_dev,
 				pdata2->input_current_limit);
@@ -474,13 +562,8 @@ done:
 		}
 	}
 
-	ret = charger_dev_get_min_charging_current(info->chg1_dev, &ichg1_min);
-	if (ret < 0)
-		chr_err("charger_dev_get_min_charging_current not support.");
-
-	ret = charger_dev_get_min_input_current(info->chg1_dev, &aicr1_min);
-	if (ret < 0)
-		chr_err("charger_dev_get_min_charging_current not support.");
+	charger_dev_get_min_charging_current(info->chg1_dev, &ichg1_min);
+	charger_dev_get_min_input_current(info->chg1_dev, &aicr1_min);
 
 	/*
 	 * If thermal current limit is larger than charging IC's minimum
@@ -495,13 +578,15 @@ done:
 	    pdata->thermal_charging_current_limit == -1 &&
 	    pdata2->thermal_input_current_limit == -1 &&
 	    pdata2->thermal_charging_current_limit == -1) {
-		if (!mtk_pe20_get_is_enable(info) && info->can_charging) {
+		if (!mtk_pe20_get_is_enable(info) && info->can_charging
+			&& !mtk_pe40_get_is_connect(info) && info->hvdcp_type == HVDCP_NULL) {
 			swchgalg->state = CHR_CC;
 			mtk_pe20_set_is_enable(info, true);
 			mtk_pe20_set_to_check_chr_type(info, true);
 		}
 
-		if (!mtk_pe_get_is_enable(info) && info->can_charging) {
+		if (!mtk_pe_get_is_enable(info) && info->can_charging
+			&& !mtk_pe40_get_is_connect(info) && info->hvdcp_type == HVDCP_NULL) {
 			swchgalg->state = CHR_CC;
 			mtk_pe_set_is_enable(info, true);
 			mtk_pe_set_to_check_chr_type(info, true);
@@ -511,29 +596,71 @@ done:
 	mutex_unlock(&swchgalg->ichg_aicr_access_mutex);
 }
 
-static void swchg_select_cv(struct charger_manager *info)
+static int swchg_select_cv(struct charger_manager *info)
 {
 	u32 constant_voltage;
 	bool chg2_chip_enabled = false;
+	bool chg2_enabled = false;
+	u32 cycle_count_index = 0;
+	u32 sw_jeita_cv = 0;
+	u32 cycle_count_cv = 0;
+	union power_supply_propval val;
+
+	power_supply_get_property(info->battery_psy,
+			POWER_SUPPLY_PROP_CYCLE_COUNT, &val);
+
+	get_cycle_count_cv(info->cycle_count_cv_cfg,
+		val.intval, &cycle_count_index, &cycle_count_cv);
+	pr_debug("%s cycle count:%d index:%d  cv:%d \n",
+		__func__, val.intval, cycle_count_index, cycle_count_cv);
 
 	charger_dev_is_chip_enabled(info->chg2_dev, &chg2_chip_enabled);
+	charger_dev_is_enabled(info->chg2_dev, &chg2_enabled);
 
-	if (info->enable_sw_jeita)
-		if (info->sw_jeita.cv != 0) {
-			charger_dev_set_constant_voltage(info->chg1_dev,
-							info->sw_jeita.cv);
-			return;
+	if (info->enable_sw_jeita) {
+		if (info->sw_jeita.cv != info->sw_jeita.pre_cv) {
+			sw_jeita_cv = info->sw_jeita.cv / 1000;
+			if (sw_jeita_cv == 0)
+				sw_jeita_cv = info->data.battery_cv / 1000;
+
+			if (battery_get_bat_voltage() > sw_jeita_cv
+				&& chg2_enabled) {
+				chr_err("%s: vbat:%d > cv:%d, leave dual charging!\n",
+					__func__, battery_get_bat_voltage(),
+					sw_jeita_cv);
+				return -1;
+			}
 		}
+
+		if (info->sw_jeita.cv != 0) {
+			if (cycle_count_cv >= BATTERY_CV_MIN &&
+					cycle_count_cv <= info->sw_jeita.cv)
+				charger_dev_set_constant_voltage(info->chg1_dev,
+							cycle_count_cv);
+			else
+				charger_dev_set_constant_voltage(info->chg1_dev,
+							info->sw_jeita.cv);
+
+			return 0;
+		}
+	}
 
 	/* dynamic cv*/
 	constant_voltage = info->data.battery_cv;
 	mtk_get_dynamic_cv(info, &constant_voltage);
 
-	charger_dev_set_constant_voltage(info->chg1_dev, constant_voltage);
-	/* Set slave charger's CV to 200mV higher than master's */
+	if (cycle_count_cv >= BATTERY_CV_MIN &&
+			cycle_count_cv <= constant_voltage)
+		charger_dev_set_constant_voltage(info->chg1_dev, cycle_count_cv);
+	else
+		charger_dev_set_constant_voltage(info->chg1_dev, constant_voltage);
+
+	/* Set slave charger's CV to 60mV higher than master's */
 	if (chg2_chip_enabled)
 		charger_dev_set_constant_voltage(info->chg2_dev,
-			constant_voltage + 200000);
+			constant_voltage + 60000);
+
+	return 0;
 }
 
 static void dual_swchg_turn_on_charging(struct charger_manager *info)
@@ -542,6 +669,8 @@ static void dual_swchg_turn_on_charging(struct charger_manager *info)
 	bool chg1_enable = true;
 	bool chg2_enable = true;
 	bool chg2_chip_enabled = false;
+	bool leave_dual = false;
+	int ret = 0;
 
 	charger_dev_is_chip_enabled(info->chg2_dev, &chg2_chip_enabled);
 
@@ -551,13 +680,13 @@ static void dual_swchg_turn_on_charging(struct charger_manager *info)
 	if (swchgalg->state == CHR_ERROR) {
 		chg1_enable = false;
 		chg2_enable = false;
-		pr_notice("Charging Error, disable charging!\n");
-// workaround for mt6768
-//	} else if ((get_boot_mode() == META_BOOT) ||
-//		   (get_boot_mode() == ADVMETA_BOOT)) {
-//		chg1_enable = false;
-//		chg2_enable = false;
-//		pr_notice("In meta mode, disable charging\n");
+		pr_err("Charging Error, disable charging!\n");
+	} else if ((get_boot_mode() == META_BOOT) ||
+		   (get_boot_mode() == ADVMETA_BOOT)) {
+		chg2_enable = false;
+		charger_dev_set_input_current(info->chg1_dev, 500000);
+		charger_dev_set_charging_current(info->chg1_dev, 500000);
+		pr_debug("In meta mode, disable charging\n");
 	} else {
 		mtk_pe20_start_algorithm(info);
 		if (mtk_pe20_get_is_connect(info) == false)
@@ -568,36 +697,30 @@ static void dual_swchg_turn_on_charging(struct charger_manager *info)
 		    || info->chg1_data.charging_current_limit == 0) {
 			chg1_enable = false;
 			chg2_enable = false;
-			pr_notice("chg1's aicr is set to 0mA, turn off\n");
+			pr_debug("chg1's aicr is set to 0mA, turn off\n");
+		} else if (info->chg2_data.input_current_limit < 1000000) {
+			chg2_enable = false;
+			pr_debug("chg2's aicr is less than 1A, turn off\n");
 		}
 
-		if ((mtk_pe20_get_is_enable(info) &&
-		    mtk_pe20_get_is_connect(info))
-		    || (mtk_pe_get_is_enable(info) &&
-		    mtk_pe_get_is_connect(info))
-		    || mtk_pe40_get_is_connect(info)
-		    || (mtk_pdc_check_charger(info) &&
-		    !dual_swchg_check_pd_leave(info))) {
+		if (check_start_dual_charging_status(info)) {
 			if (info->chg2_data.input_current_limit == 0 ||
 			    info->chg2_data.charging_current_limit == 0) {
 				chg2_enable = false;
-				pr_notice("chg2's aicr is 0mA, turn off\n");
+				pr_debug("chg2's aicr is 0mA, turn off\n");
 			}
 		}
-		if (chg1_enable)
-			swchg_select_cv(info);
+		if (chg1_enable) {
+			ret = swchg_select_cv(info);
+			if (ret < 0)
+				leave_dual = true;
+		}
 	}
 
 	charger_dev_enable(info->chg1_dev, chg1_enable);
 
 	if (chg2_enable == true) {
-		if ((mtk_pe20_get_is_enable(info) &&
-		    mtk_pe20_get_is_connect(info))
-		    || (mtk_pe_get_is_enable(info) &&
-		    mtk_pe_get_is_connect(info))
-		    || mtk_pe40_get_is_connect(info)
-		    || (mtk_pdc_check_charger(info) &&
-		    !dual_swchg_check_pd_leave(info))) {
+		if (!leave_dual && check_start_dual_charging_status(info)) {
 			if (!chg2_chip_enabled)
 				charger_dev_enable_chip(info->chg2_dev, true);
 			if (swchgalg->state != CHR_POSTCC &&
@@ -609,7 +732,7 @@ static void dual_swchg_turn_on_charging(struct charger_manager *info)
 								false);
 			} else {
 				charger_dev_set_eoc_current(info->chg1_dev,
-								150000);
+								200000);
 				if (mtk_pe40_get_is_connect(info) == false)
 					charger_dev_enable_termination(
 							info->chg1_dev, true);
@@ -619,18 +742,31 @@ static void dual_swchg_turn_on_charging(struct charger_manager *info)
 				charger_dev_enable(info->chg2_dev, false);
 				charger_dev_enable_chip(info->chg2_dev, false);
 			}
-			charger_dev_set_eoc_current(info->chg1_dev, 150000);
+			charger_dev_set_eoc_current(info->chg1_dev, 200000);
 			charger_dev_enable_termination(info->chg1_dev, true);
+
+			if (info->data.parallel_vbus)
+				charger_dev_set_input_current(info->chg1_dev,
+					info->chg1_data.input_current_limit * 2);
 		}
 	} else {
 		if (chg2_chip_enabled) {
 			charger_dev_enable(info->chg2_dev, false);
 			charger_dev_enable_chip(info->chg2_dev, false);
 		}
+
+		if (info->data.parallel_vbus)
+			charger_dev_set_input_current(info->chg1_dev,
+				info->chg1_data.input_current_limit * 2);
+
+		charger_dev_set_eoc_current(info->chg1_dev, 200000);
+		charger_dev_enable_termination(info->chg1_dev, true);
 	}
 
 	/* If chg1 or chg2 is disabled, leave PE+/PE+20 charging */
-	if (chg1_enable == false || chg2_enable == false) {
+	if ((chg1_enable == false || chg2_enable == false) &&
+		(info->hvdcp_type != HVDCP_NULL ||
+		info->hvdcp_check_count == HVDCP_CHECK_COUNT_MAX)) {
 		if (mtk_pe20_get_is_enable(info)) {
 			mtk_pe20_set_is_enable(info, false);
 			if (mtk_pe20_get_is_connect(info))
@@ -648,9 +784,40 @@ static void dual_swchg_turn_on_charging(struct charger_manager *info)
 	charger_dev_is_chip_enabled(info->chg2_dev, &chg2_chip_enabled);
 
 	if (info->data.parallel_vbus) {
-		if (!chg2_enable) {
+		if (!chg2_enable && check_start_dual_charging_status(info)) {
 			charger_dev_set_input_current(info->chg1_dev,
 				info->chg1_data.input_current_limit * 2);
+
+			if (info->hvdcp_type != HVDCP_NULL) {
+				if (info->chg1_data.thermal_charging_current_limit == -1) {
+					charger_dev_set_charging_current(info->chg1_dev,
+							SINGLE_THERMAL_CHG_CURRENT);
+				}
+			}
+
+			if (mtk_pe40_get_is_connect(info)) {
+				if (info->chg1_data.thermal_charging_current_limit == -1) {
+					charger_dev_set_charging_current(info->chg1_dev,
+						info->data.pe40_single_charger_current);
+				}
+			}
+
+			if (mtk_pdc_check_charger(info)) {
+				if (info->chg1_data.thermal_charging_current_limit == -1) {
+					charger_dev_set_charging_current(info->chg1_dev,
+						info->data.pd_charger_current);
+				}
+			}
+
+			if ((mtk_pe20_get_is_enable(info) &&
+			     mtk_pe20_get_is_connect(info)) ||
+			    (mtk_pe_get_is_enable(info) &&
+			     mtk_pe_get_is_connect(info))) {
+				if (info->chg1_data.thermal_charging_current_limit == -1) {
+					charger_dev_set_charging_current(info->chg1_dev,
+						info->data.ta_ac_charger_current);
+				}
+			}
 		}
 	}
 
@@ -665,19 +832,24 @@ static int mtk_dual_switch_charging_plug_in(struct charger_manager *info)
 	swchgalg->state = CHR_CC;
 	info->polling_interval = CHARGING_INTERVAL;
 	swchgalg->disable_charging = false;
-
+	charger_dev_plug_in(info->chg2_dev);
+	charger_dev_enable(info->chg2_dev, false);
 	return 0;
 }
 
 static int mtk_dual_switch_charging_plug_out(struct charger_manager *info)
 {
+	struct dual_switch_charging_alg_data *swchgalg = info->algorithm_data;
+
 	mtk_pe20_set_is_cable_out_occur(info, true);
 	mtk_pe_set_is_cable_out_occur(info, true);
 	mtk_pdc_plugout(info);
 	mtk_pe40_plugout_reset(info);
+
 	/* charger_dev_enable(info->chg2_dev, false); */
 	charger_dev_enable_chip(info->chg2_dev, false);
-
+	charger_dev_plug_out(info->chg2_dev);
+	swchgalg->first_run = false;
 	return 0;
 }
 
@@ -686,18 +858,20 @@ static int mtk_dual_switch_charging_do_charging(struct charger_manager *info,
 {
 	struct dual_switch_charging_alg_data *swchgalg = info->algorithm_data;
 
-	pr_info("[%s] en:%d %s\n", __func__, en, info->algorithm_name);
+	pr_debug("[%s] en:%d %s\n", __func__, en, info->algorithm_name);
 	if (en) {
 		swchgalg->disable_charging = false;
 		swchgalg->state = CHR_CC;
 		charger_manager_notifier(info, CHARGER_NOTIFY_NORMAL);
 		mtk_pe40_set_is_enable(info, en);
+		pr_debug("[%s] CHARGER_NOTIFY_NORMAL\n", __func__);
 	} else {
 		/* disable charging might change state, so call it first */
 		_disable_all_charging(info);
 		swchgalg->disable_charging = true;
 		swchgalg->state = CHR_ERROR;
 		charger_manager_notifier(info, CHARGER_NOTIFY_ERROR);
+		pr_err("[%s] CHARGER_NOTIFY_ERROR\n", __func__);
 	}
 
 	return 0;
@@ -741,7 +915,7 @@ static int mtk_dual_switch_chr_cc(struct charger_manager *info)
 	/* check bif */
 	if (IS_ENABLED(CONFIG_MTK_BIF_SUPPORT)) {
 		if (pmic_is_bif_exist() != 1) {
-			pr_notice("No BIF battery, stop charging\n");
+			pr_debug("No BIF battery, stop charging\n");
 			swchgalg->state = CHR_ERROR;
 			charger_manager_notifier(info, CHARGER_NOTIFY_ERROR);
 		}
@@ -775,7 +949,7 @@ static int mtk_dual_switch_chr_cc(struct charger_manager *info)
 		if (info->sw_jeita.pre_sm != TEMP_T2_TO_T3
 		    && info->sw_jeita.sm == TEMP_T2_TO_T3) {
 			/* set to CC state to reset chg2's ichg */
-			pr_info("back to normal temp, reset state\n");
+			pr_debug("back to normal temp, reset state\n");
 			swchgalg->state = CHR_CC;
 		}
 	}
@@ -861,16 +1035,72 @@ static int mtk_dual_switch_charge_current(struct charger_manager *info)
 static int mtk_dual_switch_charging_run(struct charger_manager *info)
 {
 	struct dual_switch_charging_alg_data *swchgalg = info->algorithm_data;
-	int ret = 10;
+	int ret = 10, rc = 0;
 	bool chg2_en = false;
+	bool dpdm_status = false, chg1_enabled;
+	union power_supply_propval val;
+	struct timespec time, time_now;
 
-	pr_info("%s [%d]\n", __func__, swchgalg->state);
+	pr_debug("%s [%d]\n", __func__, swchgalg->state);
+
+	power_supply_get_property(swchgalg->usb_psy,
+			POWER_SUPPLY_PROP_VOLTAGE_NOW, &val);
+	swchgalg->vbus_mv = val.intval;
+
+	if (!mtk_pdc_check_charger(info)) {
+		charger_dev_get_hvdcp_type(info->chg2_dev, &info->hvdcp_type);
+		rc = charger_dev_check_hv_charging(info->chg2_dev);
+		if (rc) {
+			get_monotonic_boottime(&time_now);
+			time.tv_sec = 20;
+			time.tv_nsec = 0;
+			info->plugintime = timespec_add(time_now, time);
+		}
+	} else {
+		info->hvdcp_type = HVDCP_NULL;
+		pr_debug("%s pdc is ready, set hvdcp_type null.\n", __func__);
+	}
+
+	pr_debug("get_hvdcp_type: %d , vbus = %d.\n", info->hvdcp_type, swchgalg->vbus_mv);
 
 	if (mtk_pdc_check_charger(info) == false &&
-	    mtk_is_TA_support_pd_pps(info) == false) {
+		mtk_is_TA_support_pd_pps(info) == false &&
+		info->hvdcp_type == HVDCP_NULL &&
+		info->hvdcp_check_count == HVDCP_CHECK_COUNT_MAX &&
+		swchgalg->first_run == true) {
 		mtk_pe20_check_charger(info);
 		if (mtk_pe20_get_is_connect(info) == false)
 			mtk_pe_check_charger(info);
+		pr_debug("%s start check pe charger.\n", __func__);
+	}
+
+	if (info->hvdcp_type == HVDCP_3) {
+		charger_dev_get_hvdcp_dpdm_status(info->chg2_dev, &dpdm_status);
+		if (!dpdm_status) {
+			charger_dev_is_enabled(info->chg1_dev, &chg1_enabled);
+			if (chg1_enabled)
+				charger_dev_enable(info->chg1_dev, false);
+			charger_dev_enable(info->chg2_dev, false);
+
+			/* Disable OVP */
+			rc = pmic_enable_hw_vbus_ovp(false);
+			if (rc < 0) {
+				chr_err("%s: failed, ret = %d\n", __func__, ret);
+			}
+			charger_enable_vbus_ovp(info, false);
+
+			charger_dev_set_hvdcp_dpdm(info->chg2_dev);
+		}
+		pr_debug("dpdm_status: %d . chg1 enabled: %d. \n", dpdm_status, chg1_enabled);
+	} else if (info->hvdcp_type == HVDCP) {
+		if (swchgalg->vbus_mv < HVDCP2P0_VOLATGE) {
+			/* Disable OVP */
+			rc = pmic_enable_hw_vbus_ovp(false);
+			if (rc < 0) {
+				chr_err("%s: failed, ret = %d\n", __func__, ret);
+			}
+			charger_enable_vbus_ovp(info, false);
+		}
 	}
 
 	switch (swchgalg->state) {
@@ -902,8 +1132,10 @@ static int mtk_dual_switch_charging_run(struct charger_manager *info)
 	charger_dev_dump_registers(info->chg1_dev);
 	charger_dev_is_enabled(info->chg2_dev, &chg2_en);
 	pr_debug_ratelimited("chg2_en: %d\n", chg2_en);
-	if (chg2_en)
-		charger_dev_dump_registers(info->chg2_dev);
+	charger_dev_dump_registers(info->chg2_dev);
+
+	if (swchgalg->first_run == false)
+			swchgalg->first_run = true;
 	return 0;
 }
 
@@ -918,6 +1150,8 @@ int dual_charger_dev_event(struct notifier_block *nb, unsigned long event,
 	u32 ichg2, ichg2_min;
 	bool chg_en = false;
 	bool chg2_chip_enabled = false;
+	bool charger_online = false;
+	union power_supply_propval val;
 
 	charger_dev_is_chip_enabled(info->chg2_dev, &chg2_chip_enabled);
 
@@ -938,15 +1172,14 @@ int dual_charger_dev_event(struct notifier_block *nb, unsigned long event,
 							 &ichg2_min);
 			chr_info("ichg2:%d, ichg2_min:%d state:%d\n", ichg2,
 				ichg2_min, swchgalg->state);
-			if (ichg2 - 500000 < ichg2_min) {
+			if (ichg2 - 400000 < ichg2_min || ichg2 < 400000) {
 				if (is_in_pe40_state(info))
 					swchgalg->state = CHR_PE40_POSTCC;
 				else
 					swchgalg->state = CHR_POSTCC;
-
 				charger_dev_enable(info->chg2_dev, false);
 				charger_dev_set_eoc_current(info->chg1_dev,
-								150000);
+								200000);
 				if (mtk_pe40_get_is_connect(info) == false)
 					charger_dev_enable_termination(
 							info->chg1_dev, true);
@@ -956,9 +1189,9 @@ int dual_charger_dev_event(struct notifier_block *nb, unsigned long event,
 				else
 					swchgalg->state = CHR_TUNING;
 				mutex_lock(&swchgalg->ichg_aicr_access_mutex);
-				if (pdata2->charging_current_limit >= 500000)
+				if (pdata2->charging_current_limit >= 400000)
 					pdata2->charging_current_limit =
-								ichg2 - 500000;
+								ichg2 - 400000;
 				else
 					pdata2->charging_current_limit = 0;
 				charger_dev_set_charging_current(info->chg2_dev,
@@ -972,18 +1205,27 @@ int dual_charger_dev_event(struct notifier_block *nb, unsigned long event,
 		return NOTIFY_DONE;
 	}
 
+	power_supply_get_property(swchgalg->charger_psy,
+			POWER_SUPPLY_PROP_ONLINE, &val);
+	charger_online = val.intval;
+	pr_debug("%s: chg_online=%d.\n", charger_online);
+
 	switch (event) {
 	case CHARGER_DEV_NOTIFY_RECHG:
-		charger_manager_notifier(info, CHARGER_NOTIFY_START_CHARGING);
-		pr_info("%s: recharge\n", __func__);
+		if(charger_online) {
+			charger_manager_notifier(info, CHARGER_NOTIFY_START_CHARGING);
+			pr_debug("%s: recharge\n", __func__);
+		} else {
+			pr_debug("%s: stop recharge\n", __func__);
+		}
 		break;
 	case CHARGER_DEV_NOTIFY_SAFETY_TIMEOUT:
 		info->safety_timeout = true;
-		pr_info("%s: safety timer timeout\n", __func__);
+		pr_debug("%s: safety timer timeout\n", __func__);
 		break;
 	case CHARGER_DEV_NOTIFY_VBUS_OVP:
 		info->vbusov_stat = data->vbusov_stat;
-		pr_info("%s: vbus ovp = %d\n", __func__, info->vbusov_stat);
+		pr_debug("%s: vbus ovp = %d\n", __func__, info->vbusov_stat);
 		break;
 	default:
 		return NOTIFY_DONE;
@@ -1018,6 +1260,21 @@ int mtk_dual_switch_charging_init(struct charger_manager *info)
 	else
 		chr_err("*** Error: can't find secondary charger\n");
 
+	/* Get usb power supply */
+	swch_alg->usb_psy = power_supply_get_by_name("usb");
+	if (!swch_alg->usb_psy) {
+		chr_err("%s: get usb power supply failed\n", __func__);
+		return -EINVAL;
+	}
+
+	/* Get charger power supply */
+	swch_alg->charger_psy = power_supply_get_by_name("charger");
+	if (!swch_alg->charger_psy) {
+		chr_err("%s: get charger power supply failed\n", __func__);
+		return -EINVAL;
+	}
+
+	swch_alg->first_run = false;
 	mutex_init(&swch_alg->ichg_aicr_access_mutex);
 
 	info->algorithm_data = swch_alg;

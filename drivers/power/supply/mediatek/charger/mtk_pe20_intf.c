@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 #include <linux/device.h>
 #include <linux/delay.h>
@@ -120,7 +129,7 @@ static int pe20_set_mivr(struct charger_manager *pinfo, int uV)
 			ret = charger_dev_set_mivr(pinfo->chg2_dev,
 				uV + pinfo->data.slave_mivr_diff);
 			if (ret < 0)
-				pr_info("%s: chg2 failed, ret = %d\n", __func__,
+				pr_err("%s: chg2 failed, ret = %d\n", __func__,
 					ret);
 		}
 	}
@@ -224,7 +233,7 @@ static int pe20_set_ta_vchr(struct charger_manager *pinfo, u32 chr_volt)
 	int ret = 0;
 	int vchr_before, vchr_after, vchr_delta;
 	const u32 sw_retry_cnt_max = 3;
-	const u32 retry_cnt_max = 5;
+	const u32 retry_cnt_max = 3;
 	u32 sw_retry_cnt = 0, retry_cnt = 0;
 	struct mtk_pe20 *pe20 = &pinfo->pe2;
 
@@ -349,7 +358,7 @@ static void mtk_pe20_check_cable_impedance(struct charger_manager *pinfo)
 	}
 	charger_dev_set_input_current(pinfo->chg1_dev, pe20->aicr_cable_imp);
 
-	pr_info("%s: set aicr:%dmA, vbat:%dmV, mivr_state:%d\n",
+	pr_debug("%s: set aicr:%dmA, vbat:%dmV, mivr_state:%d\n",
 		__func__, pe20->aicr_cable_imp / 1000,
 		pe20->vbat_orig / 1000, mivr_state);
 	return;
@@ -364,6 +373,7 @@ static int pe20_detect_ta(struct charger_manager *pinfo)
 {
 	int ret;
 	struct mtk_pe20 *pe20 = &pinfo->pe2;
+	struct mt_charger	*mt_chg = power_supply_get_drvdata(pinfo->usb_psy);
 
 	chr_debug("%s: starts\n", __func__);
 	pe20->ta_vchr_org = pe20_get_vbus();
@@ -372,7 +382,7 @@ static int pe20_detect_ta(struct charger_manager *pinfo)
 	ret = pe20_enable_vbus_ovp(pinfo, false);
 	if (ret < 0)
 		goto err;
-
+	charger_dev_enable(pinfo->chg2_dev, false);
 	if (abs(pe20->ta_vchr_org - 8500000) > 500000)
 		ret = pe20_set_ta_vchr(pinfo, 8500000);
 	else
@@ -384,6 +394,8 @@ static int pe20_detect_ta(struct charger_manager *pinfo)
 	}
 
 	pe20->is_connect = true;
+	mt_chg->usb_desc.type = POWER_SUPPLY_TYPE_USB_HVDCP;
+	power_supply_changed(pinfo->usb_psy);
 	chr_info("%s: OK\n", __func__);
 
 	return ret;
@@ -472,7 +484,7 @@ int mtk_pe20_check_charger(struct charger_manager *pinfo)
 	struct mtk_pe20 *pe20 = &pinfo->pe2;
 
 	if (!pinfo->enable_hv_charging) {
-		pr_info("%s: hv charging is disabled\n", __func__);
+		pr_debug("%s: hv charging is disabled\n", __func__);
 		if (pe20->is_connect) {
 			pe20_leave(pinfo);
 			pe20->to_check_chr_type = true;
@@ -489,7 +501,7 @@ int mtk_pe20_check_charger(struct charger_manager *pinfo)
 	}
 
 	mutex_lock(&pe20->access_lock);
-	__pm_stay_awake(pe20->suspend_lock);
+	__pm_stay_awake(&pe20->suspend_lock);
 
 	chr_debug("%s\n", __func__);
 
@@ -533,7 +545,7 @@ int mtk_pe20_check_charger(struct charger_manager *pinfo)
 
 	chr_info("%s: OK, to_check_chr_type = %d\n",
 		__func__, pe20->to_check_chr_type);
-	__pm_relax(pe20->suspend_lock);
+	__pm_relax(&pe20->suspend_lock);
 	mutex_unlock(&pe20->access_lock);
 
 	return ret;
@@ -545,7 +557,7 @@ out:
 		pinfo->data.ta_stop_battery_soc, pe20->to_check_chr_type,
 		mt_get_charger_type(), ret);
 
-	__pm_relax(pe20->suspend_lock);
+	__pm_relax(&pe20->suspend_lock);
 	mutex_unlock(&pe20->access_lock);
 
 	return ret;
@@ -578,7 +590,7 @@ int mtk_pe20_start_algorithm(struct charger_manager *pinfo)
 	}
 
 	mutex_lock(&pe20->access_lock);
-	__pm_stay_awake(pe20->suspend_lock);
+	__pm_stay_awake(&pe20->suspend_lock);
 	chr_debug("%s\n", __func__);
 
 	if (pe20->is_cable_out_occur)
@@ -588,7 +600,7 @@ int mtk_pe20_start_algorithm(struct charger_manager *pinfo)
 		ret = -EIO;
 		chr_info("%s: stop, PE+20 is not connected\n",
 			__func__);
-		__pm_relax(pe20->suspend_lock);
+		__pm_relax(&pe20->suspend_lock);
 		mutex_unlock(&pe20->access_lock);
 		return ret;
 	}
@@ -649,7 +661,7 @@ out:
 	chr_info("%s: SOC = %d, is_connect = %d, tune = %d, pes = %d, vbat = %d, ret = %d\n",
 		__func__, battery_get_soc(), pe20->is_connect, tune, pes,
 		vbat / 1000, ret);
-	__pm_relax(pe20->suspend_lock);
+	__pm_relax(&pe20->suspend_lock);
 	mutex_unlock(&pe20->access_lock);
 
 	return ret;
@@ -658,24 +670,24 @@ out:
 void mtk_pe20_set_to_check_chr_type(struct charger_manager *pinfo, bool check)
 {
 	mutex_lock(&pinfo->pe2.access_lock);
-	__pm_stay_awake(pinfo->pe2.suspend_lock);
+	__pm_stay_awake(&pinfo->pe2.suspend_lock);
 
 	chr_info("%s: check = %d\n", __func__, check);
 	pinfo->pe2.to_check_chr_type = check;
 
-	__pm_relax(pinfo->pe2.suspend_lock);
+	__pm_relax(&pinfo->pe2.suspend_lock);
 	mutex_unlock(&pinfo->pe2.access_lock);
 }
 
 void mtk_pe20_set_is_enable(struct charger_manager *pinfo, bool enable)
 {
 	mutex_lock(&pinfo->pe2.access_lock);
-	__pm_stay_awake(pinfo->pe2.suspend_lock);
+	__pm_stay_awake(&pinfo->pe2.suspend_lock);
 
 	chr_info("%s: enable = %d\n", __func__, enable);
 	pinfo->pe2.is_enabled = enable;
 
-	__pm_relax(pinfo->pe2.suspend_lock);
+	__pm_relax(&pinfo->pe2.suspend_lock);
 	mutex_unlock(&pinfo->pe2.access_lock);
 }
 
@@ -713,8 +725,7 @@ int mtk_pe20_init(struct charger_manager *pinfo)
 {
 	int ret = 0;
 
-	//wakeup_source_init(pinfo->pe2.suspend_lock, "PE+20 suspend wakelock");
-	pinfo->pe2.suspend_lock = wakeup_source_register(NULL, "PE+20 suspend wakelock");
+	wakeup_source_init(&pinfo->pe2.suspend_lock, "PE+20 suspend wakelock");
 	mutex_init(&pinfo->pe2.access_lock);
 	mutex_init(&pinfo->pe2.pmic_sync_lock);
 
@@ -741,10 +752,10 @@ int mtk_pe20_init(struct charger_manager *pinfo)
 	pinfo->pe2.profile[3].vchr = 9000000;
 	pinfo->pe2.profile[4].vchr = 9000000;
 	pinfo->pe2.profile[5].vchr = 9000000;
-	pinfo->pe2.profile[6].vchr = 9500000;
-	pinfo->pe2.profile[7].vchr = 9500000;
-	pinfo->pe2.profile[8].vchr = 10000000;
-	pinfo->pe2.profile[9].vchr = 10000000;
+	pinfo->pe2.profile[6].vchr = 9000000;
+	pinfo->pe2.profile[7].vchr = 9000000;
+	pinfo->pe2.profile[8].vchr = 9000000;
+	pinfo->pe2.profile[9].vchr = 9000000;
 
 	ret = charger_dev_set_pe20_efficiency_table(pinfo->chg1_dev);
 	if (ret != 0)

@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 #include <linux/module.h>
 #include <linux/init.h>
@@ -721,8 +730,14 @@ static inline const char *rt9465_get_irq_name(struct rt9465_info *info,
 	return "not found";
 }
 
-static inline void rt9465_irq_unmask(struct rt9465_info *info,
-	unsigned int irqnum)
+static inline void rt9465_irq_mask(struct rt9465_info *info, int irqnum)
+{
+	dev_dbg(info->dev, "%s: irq = %d, %s\n", __func__, irqnum,
+		rt9465_get_irq_name(info, irqnum));
+	rt9465_irqmask[irqnum / 8] |= (1 << (irqnum % 8));
+}
+
+static inline void rt9465_irq_unmask(struct rt9465_info *info, int irqnum)
 {
 	dev_dbg(info->dev, "%s: irq = %d, %s\n", __func__, irqnum,
 		rt9465_get_irq_name(info, irqnum));
@@ -842,9 +857,7 @@ static int rt9465_register_irq(struct rt9465_info *info)
 	/* request gpio */
 	len = strlen(info->desc->chg_dev_name);
 	name = devm_kzalloc(info->dev, len + 10, GFP_KERNEL);
-	ret = snprintf(name, len + 10, "%s_irq_gpio", info->desc->chg_dev_name);
-	if (ret >= (len + 10))
-		chr_info("%s: name truncated\n", __func__);
+	snprintf(name,  len + 10, "%s_irq_gpio", info->desc->chg_dev_name);
 	ret = devm_gpio_request_one(info->dev, info->intr_gpio, GPIOF_IN, name);
 	if (ret < 0) {
 		chr_err("%s: gpio request fail\n", __func__);
@@ -1564,7 +1577,7 @@ static int rt9465_probe(struct i2c_client *i2c,
 	int ret = 0;
 	struct rt9465_info *info = NULL;
 
-	pr_info("%s (%s)\n", __func__, RT9465_DRV_VERSION);
+	pr_debug("%s (%s)\n", __func__, RT9465_DRV_VERSION);
 
 	info = devm_kzalloc(&i2c->dev, sizeof(struct rt9465_info), GFP_KERNEL);
 	if (!info)
@@ -1631,7 +1644,7 @@ static int rt9465_remove(struct i2c_client *i2c)
 	int ret = 0;
 	struct rt9465_info *info = i2c_get_clientdata(i2c);
 
-	pr_info("%s\n", __func__);
+	pr_debug("%s\n", __func__);
 
 	if (info) {
 		if (info->chg_dev)
@@ -1653,7 +1666,7 @@ static void rt9465_shutdown(struct i2c_client *i2c)
 	int ret = 0;
 	struct rt9465_info *info = i2c_get_clientdata(i2c);
 
-	pr_info("%s\n", __func__);
+	pr_debug("%s\n", __func__);
 
 	if (info) {
 		ret = rt9465_reset_chip(info);
@@ -1725,9 +1738,9 @@ static int __init rt9465_init(void)
 	int ret = 0;
 
 #ifdef CONFIG_OF
-	pr_info("%s: with dts\n", __func__);
+	pr_debug("%s: with dts\n", __func__);
 #else
-	pr_info("%s: without dts\n", __func__);
+	pr_debug("%s: without dts\n", __func__);
 	i2c_register_board_info(RT9465_BUSNUM, &rt9465_i2c_board_info, 1);
 #endif
 

@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2021 MediaTek Inc.
-*/
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
+ */
 
 #include <linux/init.h>		/* For init/exit macros */
 #include <linux/module.h>	/* For MODULE_ marcros  */
@@ -102,6 +111,15 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
 		notify_adapter_event(MTK_PD_ADAPTER,
 			MTK_TYPEC_WD_STATUS, &noti->wd_status.water_detected);
 		break;
+	case TCP_NOTIFY_RA_DETECT:
+		notify_adapter_event(MTK_PD_ADAPTER,
+			MTK_RA_DETECT, &noti->ra_detect.detected);
+		break;
+	case TCP_NOTIFY_WIRELESS_CHARGER:
+		notify_adapter_event(MTK_PD_ADAPTER, MTK_WIRELESS_CHARGER,
+			&noti->wireless_charger.is_wireless_charger);
+		/* To do */
+		break;
 	case TCP_NOTIFY_HARD_RESET_STATE:
 		if (noti->hreset_state.state == TCP_HRESET_RESULT_DONE ||
 			noti->hreset_state.state == TCP_HRESET_RESULT_FAIL) {
@@ -149,7 +167,7 @@ static int pd_set_cap(struct adapter_device *dev, enum adapter_cap_type type,
 {
 	int ret = MTK_ADAPTER_OK;
 	int tcpm_ret = TCPM_SUCCESS;
-	struct mtk_pd_adapter_info *info = NULL;
+	struct mtk_pd_adapter_info *info;
 
 	chr_err("[%s] type:%d mV:%d mA:%d\n",
 		__func__, type, mV, mA);
@@ -252,7 +270,7 @@ static int pd_get_cap(struct adapter_device *dev,
 
 	uint8_t cap_i = 0;
 	int ret;
-	unsigned int idx = 0;
+	int idx = 0;
 	int i;
 	struct mtk_pd_adapter_info *info;
 
@@ -403,11 +421,11 @@ static int mtk_pd_adapter_probe(struct platform_device *pdev)
 	info->tcpc = tcpc_dev_get_by_name("type_c_port0");
 	if (info->tcpc == NULL) {
 		if (is_deferred == false) {
-			pr_info("%s: tcpc device not ready, defer\n", __func__);
+			pr_warn("%s: tcpc device not ready, defer\n", __func__);
 			is_deferred = true;
 			ret = -EPROBE_DEFER;
 		} else {
-			pr_info("%s: failed to get tcpc device\n", __func__);
+			pr_err("%s: failed to get tcpc device\n", __func__);
 			ret = -EINVAL;
 		}
 		goto err_get_tcpc_dev;
@@ -417,7 +435,7 @@ static int mtk_pd_adapter_probe(struct platform_device *pdev)
 	ret = register_tcp_dev_notifier(info->tcpc, &info->pd_nb,
 				TCP_NOTIFY_TYPE_USB | TCP_NOTIFY_TYPE_MISC);
 	if (ret < 0) {
-		pr_info("%s: register tcpc notifer fail\n", __func__);
+		pr_err("%s: register tcpc notifer fail\n", __func__);
 		ret = -EINVAL;
 		goto err_get_tcpc_dev;
 	}
