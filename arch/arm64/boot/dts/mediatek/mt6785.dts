@@ -28,10 +28,10 @@
 	/* chosen */
 	chosen: chosen {
 		bootargs = "console=tty0 console=ttyS0,921600n1 root=/dev/ram \
-		vmalloc=400M slub_debug=OFZPU swiotlb=noforce \
+		vmalloc=400M swiotlb=noforce \
 cgroup.memory=nosocket,nokmem \
 firmware_class.path=/vendor/firmware \
-page_owner=on loop.max_part=7";
+page_owner=on quiet nodebugmon loop.max_part=7";
 		kaslr-seed = <0 0>;
 	};
 
@@ -460,6 +460,13 @@ page_owner=on loop.max_part=7";
 		#size-cells = <2>;
 		ranges;
 
+		reserve-memory-ssmr {
+			compatible = "mediatek,reserve-memory-ssmr";
+			no-map;
+			size = <0 0x1000>;
+			alloc-ranges = <0 0xc0000000 4 0x00000000>;
+		};
+
 		ssmr_cma_mem: ssmr-reserved-cma_memory {
 			compatible = "shared-dma-pool";
 			reusable;
@@ -484,7 +491,7 @@ page_owner=on loop.max_part=7";
 		reserve-memory-scp_share {
 			compatible = "mediatek,reserve-memory-scp_share";
 			no-map;
-			size = <0 0x00320000>;
+			size = <0 0x00300000>;
 			alignment = <0 0x1000000>;
 			alloc-ranges = <0 0x40000000 0 0x50000000>;
 		};
@@ -496,6 +503,23 @@ page_owner=on loop.max_part=7";
 			alignment = <0 0x1000>;
 			alloc-ranges = <0 0x40000000 0 0x80000000>;
 		};
+
+
+#ifdef CONFIG_MICROTRUST_TEE_SUPPORT
+		soter-shared-mem {
+			compatible = "microtrust,shared_mem";
+			no-map;
+#if defined(CONFIG_MTK_SEC_VIDEO_PATH_SUPPORT) || \
+	defined(CONFIG_MTK_CAM_SECURITY_SUPPORT)
+			size = <0 0xc00000>;
+			alignment = <0 0xc00000>;
+#else
+			size = <0 0x200000>;
+			alignment = <0 0x200000>;
+#endif
+			alloc-ranges = <0 0x40000000 0 0x50000000>;
+		};
+#endif
 
 		consys_mem: consys-reserve-memory {
 			compatible = "mediatek,consys-reserve-memory";
@@ -2917,7 +2941,7 @@ page_owner=on loop.max_part=7";
 		};
 	};
 
-	u3phy: usb-phy0@11e40000 {
+	usb0phy: u3phy: usb-phy0@11e40000 {
 		compatible = "mediatek,generic-tphy-v2";
 		clocks = <&clk26m>;
 		clock-names = "u3phya_ref";
@@ -3320,7 +3344,7 @@ page_owner=on loop.max_part=7";
 
 	mali@13040000 {
 		compatible =
-			"mediatek,mali", "arm,mali-valhall";
+			"mediatek,mali", "arm,mali-midgard", "arm,mali-bifrost", "arm,mali-valhall";
 		reg = <0 0x13040000 0 0x10000>;
 		interrupts =
 			<GIC_SPI 309 IRQ_TYPE_LEVEL_LOW>,
@@ -4728,7 +4752,7 @@ page_owner=on loop.max_part=7";
 	};
 
 	goodix_fp: fingerprint {
-		compatible = "mediatek,goodix-fp";
+		compatible = "mediatek,fpc1022_irq", "mediatek,goodix-fp";
 	};
 
 	accdet: accdet {
@@ -5607,16 +5631,16 @@ page_owner=on loop.max_part=7";
 
 	charger: charger {
 		compatible = "mediatek,charger";
-		algorithm_name = "SwitchCharging";
-		/* enable_sw_jeita; */
-		/* enable_pe_plus; */
-		/* enable_pe_2; */
-		/* enable_pe_3; */
-		/* enable_pe_4; */
+		algorithm_name = "DualSwitchCharging";
+		enable_pe_plus;
+		enable_pe_2;
+		enable_pe_3;
+		enable_pe_4;
 		enable_type_c;
 		power_path_support;
 		enable_dynamic_mivr;
 		bootmode = <&chosen>;
+		bc12_charger = <1>;
 
 		/* common */
 		battery_cv = <4350000>;
@@ -5766,6 +5790,18 @@ page_owner=on loop.max_part=7";
 		compatible = "goodix,touch", "mediatek,touch";
 	};
 
+	ts_novatek: ts_novatek {
+	};
+
+	ts_focal: ts_focal {
+	};
+
+	xiaomi_touch: xiaomi_touch {
+	};
+
+	thermal_message: thermal-message {
+	};
+
 	tcpc_pd: tcpc_pd {
 	};
 
@@ -5790,11 +5826,13 @@ page_owner=on loop.max_part=7";
 };
 
 &i2c6 {
-	speaker_amp: speaker_amp@34 {
+	tfa98xx: speaker_amp: tfa98xx@34 {
+		status = "ok";
 		compatible = "mediatek,speaker_amp";
 		#sound-dai-cells = <0>;
 		reg = <0x34>;
-		status = "okay";
+		reset-gpio = <&pio 24 0>;
+		irq-gpio = <&pio 69 0>;
 	};
 };
 
