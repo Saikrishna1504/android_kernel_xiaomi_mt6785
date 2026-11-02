@@ -20,11 +20,11 @@ ifneq ($(CONFIG_MTK_GPU_SUPPORT),)
 	obj-y += hal/
 	obj-y += gpufreq/
 	obj-y += ged/
-ifneq (, $(findstring $(CONFIG_MTK_PLATFORM), "mt6779" "mt6785"))
+ifneq (, $(findstring $(CONFIG_MTK_PLATFORM), "mt6779"))
 	obj-y += gpu_bm/
 $(info *GPU defined GPU BM QoS 2.0-419)
 endif
-ifneq (, $(findstring $(CONFIG_MTK_PLATFORM), "mt6885" "mt6873" "mt6853"))
+ifneq (, $(findstring $(CONFIG_MTK_PLATFORM), "mt6885" "mt6873" "mt6853" "mt6785"))
 	obj-y += gpu_bm_k414/
 $(info *GPU defined GPU BM QoS 2.0-414)
 endif

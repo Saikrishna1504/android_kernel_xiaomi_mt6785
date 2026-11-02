@@ -91,6 +91,10 @@ subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/trusted_mem/public
 subdir-ccflags-y += -I$(srctree)/drivers/gpu/mediatek/mt-plat
 ccflags-y += -I$(srctree)/drivers/staging/android/mtk_ion/
 ccflags-y += -I$(srctree)/drivers/gpu/mediatek/ged/include/
+ccflags-y += -I$(srctree)/drivers/gpu/mediatek/gpu_bm_k414/
+ccflags-y += -I$(srctree)/drivers/misc/mediatek/sspm/
+ccflags-y += -I$(srctree)/drivers/misc/mediatek/sspm/v1/
+ccflags-y += -I$(srctree)/drivers/misc/mediatek/sspm/$(CONFIG_MTK_PLATFORM)/
 
 subdir-ccflags-y += $(DEFINES) -I$(KBASE_PATH)   -I$(KBASE_PLATFORM_PATH) -I$(UMP_PATH) -I$(srctree)/include/linux -I$(src)/include
 
