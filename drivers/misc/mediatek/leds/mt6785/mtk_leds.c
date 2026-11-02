@@ -1,8 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2015 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
  */
-
 
 #include <linux/module.h>
 #include <linux/platform_device.h>
@@ -31,13 +39,13 @@
 #include <mt-plat/upmu_common.h>
 #endif
 
-/*#ifdef CONFIG_MTK_FB */
+#ifdef CONFIG_MTK_FB
 #include <ddp_gamma.h>
 #include "ddp_pwm.h"
 #include "mtkfb.h"
-/*#endif */
+#endif
 
-/*#define MET_USER_EVENT_SUPPORT */
+/*#define MET_USER_EVENT_SUPPORT*/
 #ifdef MET_USER_EVENT_SUPPORT
 #include <mt-plat/met_drv.h>
 #endif
@@ -67,14 +75,14 @@ static unsigned int bl_brightness_hal = 102;
 static unsigned int bl_duty_hal = 21;
 #endif
 static unsigned int bl_div_hal = CLK_DIV1;
-static unsigned int bl_frequency_hal = 32000;
+
 /* for button led don't do ISINK disable first time */
 static int button_flag_isink0;
 static int button_flag_isink1;
 struct wakeup_source leds_suspend_lock;
 struct cust_mt65xx_led *pled_dtsi;
 
-char *leds_name[MT65XX_LED_TYPE_TOTAL] = {
+char *leds_name[TYPE_TOTAL] = {
 	"red",
 	"green",
 	"blue",
@@ -143,67 +151,29 @@ static void backlight_debug_log(int level, int mappingLevel)
 
 void mt_leds_wake_lock_init(void)
 {
-/*	wakeup_source_init(&leds_suspend_lock, "leds wakelock"); */
-}
-unsigned int mt_get_bl_brightness(void)
-{
-	return bl_brightness_hal;
+	wakeup_source_init(&leds_suspend_lock, "leds wakelock");
 }
 
-unsigned int mt_get_bl_duty(void)
-{
-	return bl_duty_hal;
-}
-
-unsigned int mt_get_bl_div(void)
-{
-	return bl_div_hal;
-}
-
-unsigned int mt_get_bl_frequency(void)
-{
-	return bl_frequency_hal;
-}
-
-unsigned int *mt_get_div_array(void)
-{
-	return &div_array_hal[0];
-}
-
-void mt_set_bl_duty(unsigned int level)
-{
-	bl_duty_hal = level;
-}
-
-void mt_set_bl_div(unsigned int div)
-{
-	bl_div_hal = div;
-}
-
-void mt_set_bl_frequency(unsigned int freq)
-{
-	bl_frequency_hal = freq;
-}
 struct cust_mt65xx_led *get_cust_led_dtsi(void)
 {
 	struct device_node *led_node = NULL;
 	bool isSupportDTS = false;
 	int i, ret;
-	int mode, data;
+	int mode, data, led_bits;
 	int pwm_config[5] = { 0 };
 
 	if (pled_dtsi)
 		goto out;
 
 	pr_info("[LED] %s pled_dtsi is null, load dts file\n", __func__);
-	pled_dtsi = kmalloc(MT65XX_LED_TYPE_TOTAL * sizeof(struct cust_mt65xx_led),
+	pled_dtsi = kmalloc(TYPE_TOTAL * sizeof(struct cust_mt65xx_led),
 			GFP_KERNEL);
 	if (pled_dtsi == NULL) {
 		LEDS_DEBUG("%s kmalloc fail\n", __func__);
 		goto out;
 	}
 
-	for (i = 0; i < MT65XX_LED_TYPE_TOTAL; i++) {
+	for (i = 0; i < TYPE_TOTAL; i++) {
 		char node_name[32] = "mediatek,";
 
 		if (strlen(node_name) + strlen(leds_name[i]) + 1 >
@@ -249,6 +219,19 @@ struct cust_mt65xx_led *get_cust_led_dtsi(void)
 			LEDS_DEBUG("led dts can not get %s led data\n",
 			    pled_dtsi[i].name);
 			pled_dtsi[i].data = -1;
+		}
+
+		ret =
+		    of_property_read_u32(led_node, "led_bits",
+					 &led_bits);
+		if (!ret) {
+			pled_dtsi[i].led_bits = led_bits;
+			LEDS_DEBUG("The %s's led led_bits is : %d\n",
+			     pled_dtsi[i].name, pled_dtsi[i].led_bits);
+		} else {
+			pled_dtsi[i].led_bits = 8;
+			LEDS_DEBUG("led dts can not get %s led led_bits\n",
+			    pled_dtsi[i].name);
 		}
 
 		ret = of_property_read_u32_array(led_node, "pwm_config",
@@ -886,9 +869,10 @@ void mt_mt65xx_led_work(struct work_struct *work)
 	mt_mt65xx_led_set_cust(&led_data->cust, led_data->level);
 	mutex_unlock(&leds_mutex);
 }
-
+extern void cabc_backlight_value_notification(int backlight_value);
 void mt_mt65xx_led_set(struct led_classdev *led_cdev, enum led_brightness level)
 {
+	int trans_level;
 	struct mt65xx_led_data *led_data =
 	    container_of(led_cdev, struct mt65xx_led_data, cdev);
 	/* unsigned long flags; */
@@ -907,23 +891,27 @@ void mt_mt65xx_led_set(struct led_classdev *led_cdev, enum led_brightness level)
 		schedule_work(&led_data->work);
 		return;
 	}
+
+	sysfs_notify(&led_cdev->dev->kobj, NULL, "brightness");
+
 	if (level != 0 && level * CONFIG_LIGHTNESS_MAPPING_VALUE < 255)
 		level = 1;
 	else
 		level = (level * CONFIG_LIGHTNESS_MAPPING_VALUE) / 255;
 
 	backlight_debug_log(led_data->level, level);
-	disp_pq_notify_backlight_changed((((1 << MT_LED_INTERNAL_LEVEL_BIT_CNT)
-					    - 1) * level + 127) / 255);
+	trans_level = ((((1 << MT_LED_INTERNAL_LEVEL_BIT_CNT)
+				    - 1) * level +
+				    (((1 << led_data->cust.led_bits) - 1) / 2))
+				    / ((1 << led_data->cust.led_bits) - 1));
+
+	disp_pq_notify_backlight_changed(trans_level);
 #ifdef CONFIG_MTK_AAL_SUPPORT
-	disp_aal_notify_backlight_changed((((1 <<
-					MT_LED_INTERNAL_LEVEL_BIT_CNT)
-					    - 1) * level + 127) / 255);
+	disp_aal_notify_backlight_changed(trans_level);
+	cabc_backlight_value_notification(trans_level);
 #else
 	if (led_data->cust.mode == MT65XX_LED_MODE_CUST_BLS_PWM)
-		mt_mt65xx_led_set_cust(&led_data->cust,
-			((((1 << MT_LED_INTERNAL_LEVEL_BIT_CNT)
-				- 1) * level + 127) / 255));
+		mt_mt65xx_led_set_cust(&led_data->cust, trans_level);
 	else
 		mt_mt65xx_led_set_cust(&led_data->cust, level);
 #endif
