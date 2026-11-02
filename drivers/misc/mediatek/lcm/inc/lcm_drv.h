@@ -288,6 +288,11 @@ enum LCM_DSI_PLL_CLOCK {
 	LCM_DSI_6589_PLL_CLOCK_520 = 50,
 };
 
+enum LM36273_REG_RW {
+	LM36273_REG_WRITE,
+	LM36273_REG_READ,
+};
+
 /* ------------------------------------------------------------------------- */
 
 struct LCM_DBI_DATA_FORMAT {
@@ -546,9 +551,23 @@ enum MIPITX_PHY_PORT {
 /*ARR*/
 #define DYNAMIC_FPS_LEVELS 10
 struct dynamic_fps_info {
+	unsigned int level;
 	unsigned int fps;
 	unsigned int vfp; /*lines*/
-	/*unsigned int idle_check_interval;*//*ms*/
+};
+enum LCM_DFPS_FRAME_ID {
+	LCM_DFPS_FRAME_PREV = 0,
+	LCM_DFPS_FRAME_CUR = 1,
+	LCM_DFPS_MAX_FRAME_CMD,
+};
+enum LCM_DFPS_SEND_CMD_WAY {
+	LCM_DFPS_SEND_CMD_STOP_VDO,
+	LCM_DFPS_SEND_CMD_VFP,
+	LCM_DFPS_SEND_CMD_VBP,
+};
+enum LCM_DFPS_SEND_CMD_SPEED {
+	LCM_DFPS_SEND_CMD_HS,
+	LCM_DFPS_SEND_CMD_LP,
 };
 
 struct vsync_trigger_time {
@@ -558,6 +577,7 @@ struct vsync_trigger_time {
 };
 
 /*DynFPS*/
+#define DPFS_LEVEL0 DFPS_LEVEL0
 enum DynFPS_LEVEL {
 	DFPS_LEVEL0 = 0,
 	DFPS_LEVEL1,
@@ -764,6 +784,9 @@ struct LCM_DSI_PARAMS {
 	/*for ARR*/
 	unsigned int dynamic_fps_levels;
 	struct dynamic_fps_info dynamic_fps_table[DYNAMIC_FPS_LEVELS];
+	unsigned int dfps_need_inform_lcm[LCM_DFPS_MAX_FRAME_CMD];
+	unsigned int dfps_send_cmd_way;
+	unsigned int dfps_send_cmd_speed;
 	struct vsync_trigger_time vsync_after_te[DFPS_LEVELS];
 
 #ifdef CONFIG_MTK_HIGH_FRAME_RATE
@@ -1014,6 +1037,9 @@ struct LCM_DRIVER {
 	void (*init)(void);
 	void (*suspend)(void);
 	void (*resume)(void);
+	void (*set_disp_param)(unsigned int param);
+	int (*get_lockdowninfo_for_tp)(unsigned char *plockdowninfo);
+	int (*led_i2c_reg_op)(char *buffer, int op, int count);
 
 	/* for power-on sequence refinement */
 	void (*init_power)(void);
@@ -1088,4 +1114,17 @@ extern int display_bias_regulator_init(void);
 
 
 
+#ifdef CONFIG_BACKLIGHT_SUPPORT_LM36273
+extern int lm36273_reg_write_bytes(unsigned char addr, unsigned char value);
+extern int lm36273_reg_read_bytes(char addr, char *buf);
+extern int lm36273_bl_bias_conf(void);
+extern int lm36273_bias_enable(int enable, int delayMs);
+#else
+static inline int lm36273_reg_write_bytes(unsigned char addr, unsigned char value) { return 0; }
+static inline int lm36273_reg_read_bytes(char addr, char *buf) { return 0; }
+static inline int lm36273_bl_bias_conf(void) { return 0; }
+static inline int lm36273_bias_enable(int enable, int delayMs) { return 0; }
+#endif
+
 #endif /* __LCM_DRV_H__ */
+
