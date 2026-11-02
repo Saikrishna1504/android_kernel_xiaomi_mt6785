@@ -1,3 +1,4 @@
+obj-y += double_click.o
 # SPDX-License-Identifier: GPL-2.0
 #
 # Makefile for the touchscreen drivers.
@@ -132,3 +133,8 @@ obj-$(CONFIG_TOUCHSCREEN_MTK_FOCALTECH_FHD)	+= focaltech_fhd_touch/
 obj-$(CONFIG_TOUCHSCREEN_MTK_SYNAPTICS_I2C_RMI4)	+=  synaptics_i2c_rmi4/
 TOUCH_LISTS := $(subst ",,$(CONFIG_TOUCHSCREEN_MTK_TOUCH))
 obj-y += $(foreach TOUCH,$(TOUCH_LISTS),$(TOUCH)/)
+
+obj-$(CONFIG_TOUCHSCREEN_FTS)	+= fts8719/
+obj-$(CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE) += xiaomi/
+obj-$(CONFIG_XIAOMI_SPI_TOUCH) += xiaomi-spi-tp/
+obj-$(CONFIG_TOUCHSCREEN_NT36xxx_HOSTDL_SPI)	+= NT36672A/

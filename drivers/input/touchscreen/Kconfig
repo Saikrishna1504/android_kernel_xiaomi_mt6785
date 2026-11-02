@@ -10,6 +10,10 @@ menuconfig INPUT_TOUCHSCREEN
 	  If unsure, say Y.
 
 source "drivers/input/touchscreen/mediatek/Kconfig"
+source "drivers/input/touchscreen/xiaomi-spi-tp/Kconfig"
+source "drivers/input/touchscreen/xiaomi/Kconfig"
+source "drivers/input/touchscreen/NT36672A/Kconfig"
+source "drivers/input/touchscreen/fts8719/Kconfig"
 
 source "drivers/input/touchscreen/NT36672C/Kconfig"
 
@@ -1367,5 +1371,12 @@ config TOUCHSCREEN_MTK_TOUCH
 	  Set touch IC name if you have touch panel.
 
 	  To compile this dirver for used touch IC.
+
+config I2C_STATUS_FOR_TOUCH
+	bool "I2C Status for touch"
+	help
+	  Say Y here if you use touch driver detect system i2c status.
+
+source "drivers/input/touchscreen/GT9896/Kconfig"
 
 endif
