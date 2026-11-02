@@ -1,9 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2019 MediaTek Inc.
+ * Copyright (C) 2015 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
  */
-
-
 
 #ifndef _MAIN_LENS_H
 
@@ -16,10 +23,10 @@
 
 #define AF_MAGIC 'A'
 
-#ifdef CONFIG_MACH_MT6779
-#define SUPPORT_GETTING_LENS_FOLDER_NAME 1
-#else
+#ifdef CONFIG_MACH_MT6761
 #define SUPPORT_GETTING_LENS_FOLDER_NAME 0
+#else
+#define SUPPORT_GETTING_LENS_FOLDER_NAME 1
 #endif
 
 /* AFDRV_XXXX be the same as AF_DRVNAME in (*af).c */
@@ -53,6 +60,7 @@
 #define AFDRV_MT9P017AF "MT9P017AF"
 #define AFDRV_OV8825AF "OV8825AF"
 #define AFDRV_WV511AAF "WV511AAF"
+#define AFDRV_DW9800AF "DW9800AF"
 
 
 #define CONVERT_CCU_TIMESTAMP 0x1000
@@ -99,6 +107,14 @@ struct stAF_MotorCmd {
 struct stAF_CtrlCmd {
 	long long i8CmdID;
 	long long i8Param[2];
+};
+
+/* Structures */
+struct stAF_MotorOisInfo {
+	int i4OISHallPosXum;
+	int i4OISHallPosYum;
+	int i4OISHallFactorX;
+	int i4OISHallFactorY;
 };
 
 /* Structures */

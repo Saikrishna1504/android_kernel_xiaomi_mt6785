@@ -29,9 +29,7 @@ ifeq ($(CONFIG_MTK_LENS_BU63165AF_SUPPORT), y)
 else
   subdir-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mtk/main/common/bu63169af/inc
 endif
-ifeq ($(CONFIG_MACH_MT6779), y)
-  ccflags-y += -I$(srctree)/drivers/misc/mediatek/timer/timesync/
-endif
+ccflags-y += -I$(srctree)/drivers/misc/mediatek/timer/timesync/
 
 obj-$(CONFIG_MTK_LENS)    += mainaf.o
 
@@ -67,11 +65,15 @@ mainaf-y  += common/lc898122af/OisCmd.o
 mainaf-y  += common/lc898122af/OisIni.o
 mainaf-y  += common/wv511aaf/WV511AAF.o
 mainaf-y  += common/ak7371af/AK7371AF.o
-mainaf-y  += common/bu63169af/BU63169AF.o
-mainaf-y  += common/bu63169af/OIS_func.o
-mainaf-y  += common/bu63169af/OIS_main.o
-mainaf-y  += common/bu63169af/OIS_user.o
+#mainaf-y  += common/bu63169af/BU63169AF.o
+#mainaf-y  += common/bu63169af/OIS_func.o
+#mainaf-y  += common/bu63169af/OIS_main.o
+#mainaf-y  += common/bu63169af/OIS_user.o
 mainaf-y  += common/bu64253gwzaf/BU64253GWZAF.o
-mainaf-y  += common/gt9768af/GT9768AF.o
-mainaf-y  += common/gt9772af/GT9772AF.o
+#mainaf-y  += common/gt9768af/GT9768AF.o
+#mainaf-y  += common/gt9772af/GT9772AF.o
 
+mainaf-y  += common/dw9800vaf/DW9800VAF.o
+mainaf-y  += common/fp5516af/FP5516AF.o
+mainaf-y  += common/dw9800af/DW9800AF.o
+mainaf-y  += common/ov5645af/OV5645AF.o

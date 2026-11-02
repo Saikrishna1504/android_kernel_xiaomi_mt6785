@@ -23,11 +23,10 @@ MTK_CUSTOM_PATH  := $(srctree)/drivers/misc/mediatek
 
 subdir-ccflags-y += -I$(MTK_CUSTOM_PATH)/lens/mtk/sub2/inc
 
-ifeq ($(CONFIG_MACH_MT6779), y)
-  ccflags-y += -I$(srctree)/drivers/misc/mediatek/timer/timesync/
-endif
+ccflags-y += -I$(srctree)/drivers/misc/mediatek/timer/timesync/
 
 obj-$(CONFIG_MTK_LENS)    += sub2af.o
 
 sub2af-y  += sub2_lens.o
-#sub2af-y  += common/ak7371af/AK7371AF.o
+sub2af-y  += common/dw9714af/DW9714AF.o
+sub2af-y  += common/dw9800af/DW9800AF.o
