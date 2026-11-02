@@ -1,14 +1,24 @@
-/* SPDX-License-Identifier: GPL-2.0 */
-/*
- * Copyright (c) 2019 MediaTek Inc.
+/* SCP sensor hub driver
+ *
+ * Copyright (C) 2016 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
  */
+
 
 #ifndef SCP_SENSOR_HUB_H
 #define SCP_SENSOR_HUB_H
 
 #include <linux/ioctl.h>
 #include <linux/atomic.h>
-#include <linux/init.h>
 
 #if defined(CONFIG_MTK_SCP_SENSORHUB_V1)
 #error CONFIG_MTK_SCP_SENSORHUB_V1 should not configed
@@ -201,6 +211,20 @@ struct sar_event_t {
 	uint32_t status;
 };
 
+struct elevator_event_t{
+    int32_t status;
+};
+
+struct als_factory_strm_event_t{
+	struct {
+		int32_t data[3];
+		int32_t x_bias;
+		int32_t y_bias;
+		int32_t z_bias;
+	};
+	uint32_t status;
+};
+
 enum activity_type_t {
 	STILL,
 	STANDING,
@@ -257,6 +281,8 @@ struct data_unit_t {
 		struct in_pocket_event_t inpocket_event;
 		struct geofence_event_t geofence_data_t;
 		struct sar_event_t sar_event;
+		struct elevator_event_t elevator_data_t;
+		struct als_factory_strm_event_t als_factory_strm_event;
 		int32_t data[8];
 	};
 } __packed;
@@ -546,6 +572,5 @@ int sensor_flush_to_hub(uint8_t sensorType);
 int sensor_cfg_to_hub(uint8_t sensorType, uint8_t *data, uint8_t count);
 int sensor_calibration_to_hub(uint8_t sensorType);
 int sensor_selftest_to_hub(uint8_t sensorType);
-
 #endif
 #endif

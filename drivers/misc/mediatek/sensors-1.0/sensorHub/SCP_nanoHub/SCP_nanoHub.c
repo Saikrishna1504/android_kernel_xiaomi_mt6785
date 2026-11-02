@@ -860,7 +860,7 @@ static void SCP_sensorHub_init_sensor_state(void)
 
 	mSensorState[SENSOR_TYPE_PICK_UP_GESTURE].sensorType =
 		SENSOR_TYPE_PICK_UP_GESTURE;
-	mSensorState[SENSOR_TYPE_PICK_UP_GESTURE].rate = SENSOR_RATE_ONESHOT;
+	mSensorState[SENSOR_TYPE_PICK_UP_GESTURE].rate = SENSOR_RATE_ONCHANGE;
 	mSensorState[SENSOR_TYPE_PICK_UP_GESTURE].timestamp_filter = false;
 
 	mSensorState[SENSOR_TYPE_WAKE_GESTURE].sensorType =
@@ -907,6 +907,18 @@ static void SCP_sensorHub_init_sensor_state(void)
 
 	mSensorState[SENSOR_TYPE_SAR].sensorType = SENSOR_TYPE_SAR;
 	mSensorState[SENSOR_TYPE_SAR].timestamp_filter = false;
+
+	mSensorState[SENSOR_TYPE_PS_FACTORY_STRM].sensorType = SENSOR_TYPE_PS_FACTORY_STRM;
+	mSensorState[SENSOR_TYPE_PS_FACTORY_STRM].timestamp_filter = false;
+
+	mSensorState[SENSOR_TYPE_ALS_FACTORY_STRM].sensorType = SENSOR_TYPE_ALS_FACTORY_STRM;
+	mSensorState[SENSOR_TYPE_ALS_FACTORY_STRM].timestamp_filter = false;
+
+	mSensorState[SENSOR_TYPE_SAR_ALGO].sensorType = SENSOR_TYPE_SAR_ALGO;
+	mSensorState[SENSOR_TYPE_SAR_ALGO].timestamp_filter = false;
+
+	mSensorState[SENSOR_TYPE_ELEVATOR_DETECT].sensorType = SENSOR_TYPE_ELEVATOR_DETECT;
+	mSensorState[SENSOR_TYPE_ELEVATOR_DETECT].timestamp_filter = false;
 }
 
 static void init_sensor_config_cmd(struct ConfigCmd *cmd,
