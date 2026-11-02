@@ -71,7 +71,7 @@ DECLARE_SEMA(pm_sema, 0);
 DECLARE_COMPLETION(boot_decryto_lock);
 
 #ifndef CONFIG_MICROTRUST_DYNAMIC_CORE
-#define TZ_PREFER_BIND_CORE (6)
+#define TZ_PREFER_BIND_CORE (7)
 #endif
 
 #define TEEI_RT_POLICY			(0x01)
@@ -186,7 +186,6 @@ static void *teei_cpu_write_owner;
 
 int teei_set_switch_pri(unsigned long policy)
 {
-#ifdef DYNAMIC_SET_PRIORITY
 	struct sched_param param = {.sched_priority = 50 };
 	int retVal = 0;
 
@@ -212,9 +211,6 @@ int teei_set_switch_pri(unsigned long policy)
 	}
 
 	return retVal;
-#else
-	return 0;
-#endif
 }
 
 void teei_cpus_read_lock(void)
@@ -231,18 +227,14 @@ void teei_cpus_read_unlock(void)
 
 void teei_cpus_write_lock(void)
 {
-#ifdef ISEE_FP_SINGLE_CHANNEL
 	cpus_write_lock();
 	teei_cpu_write_owner = current;
-#endif
 }
 
 void teei_cpus_write_unlock(void)
 {
-#ifdef ISEE_FP_SINGLE_CHANNEL
 	teei_cpu_write_owner = NULL;
 	cpus_write_unlock();
-#endif
 }
 
 struct tz_driver_state *get_tz_drv_state(void)
@@ -281,6 +273,11 @@ int teei_move_cpu_context(int target_cpu_id, int original_cpu_id)
 }
 
 #ifndef CONFIG_MICROTRUST_DYNAMIC_CORE
+
+void set_current_cpuid(int cpu)
+{
+	current_cpu_id = cpu;
+}
 
 int get_current_cpuid(void)
 {

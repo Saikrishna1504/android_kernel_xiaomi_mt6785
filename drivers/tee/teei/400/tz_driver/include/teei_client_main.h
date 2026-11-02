@@ -51,6 +51,7 @@ extern struct kthread_worker ut_fastcall_worker;
 extern unsigned long spi_ready_flag;
 extern struct list_head g_block_link;
 
+void set_current_cpuid(int cpu);
 int get_current_cpuid(void);
 
 void *tz_malloc_shared_mem(size_t size, int flags);

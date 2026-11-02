@@ -101,6 +101,8 @@ static int teei_bind_current_cpu(void)
 	cpumask_set_cpu(cpu_id, &mask);
 	set_cpus_allowed_ptr(teei_switch_task, &mask);
 
+	set_current_cpuid(cpu_id);
+
 	if (last_cpu_id != cpu_id) {
 		teei_move_cpu_context(cpu_id, last_cpu_id);
 		last_cpu_id = cpu_id;
@@ -165,6 +167,10 @@ static int handle_all_switch_task(void)
 		}
 
 		vfree(entry);
+
+#ifdef CONFIG_MICROTRUST_TZ_LOG
+		teei_notify_log_fn();
+#endif
 	}
 
 	return 0;
@@ -189,8 +195,6 @@ int teei_switch_fn(void *work)
 		retVal = is_teei_task_link_empty();
 		if (retVal == 1)
 			continue;
-
-		teei_notify_log_fn();
 
 #ifdef CONFIG_MICROTRUST_DYNAMIC_CORE
 		/* Bind the teei switch thread to current CPU */
