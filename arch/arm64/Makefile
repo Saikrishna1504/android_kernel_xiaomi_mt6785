@@ -157,7 +157,44 @@ zinstall install:
 
 PHONY += dtbs dtbs_install
 
-dtbs: prepare scripts
+
+PROJ_DT_NAMES := $(subst $\",,$(CONFIG_BUILD_ARM64_DTB_OVERLAY_IMAGE_NAMES))
+ABS_DTB_FILES := $(abspath $(addsuffix .dtbo,$(addprefix $(objtree)/arch/$(SRCARCH)/boot/dts/,$(PROJ_DT_NAMES))))
+ABS_DTB2_FILES := $(abspath $(addprefix $(objtree)/arch/$(SRCARCH)/boot/,mtk.dtb))
+
+my_dtbo_id := 0
+define mk_dtboimg_cfg
+echo $(1) >>$(2);\
+echo " id=$(my_dtbo_id)" >>$(2);\
+$(eval my_dtbo_id:=$(shell echo $$(($(my_dtbo_id)+1))))
+endef
+
+my_dtb_id := 0
+define mk_dtbimg_cfg
+echo $(1) >>$(2);\
+echo " id=$(my_dtb_id)" >>$(2);\
+$(eval my_dtb_id:=$(shell echo $$(($(my_dtb_id)+1))))
+endef
+
+$(objtree)/dtboimg.cfg: FORCE
+	rm -f $@.tmp
+	$(foreach f,$(ABS_DTB_FILES),$(call mk_dtboimg_cfg,$(f),$@.tmp))
+	if ! cmp -s $@.tmp $@; then \
+		mv $@.tmp $@; \
+	else \
+		rm $@.tmp; \
+	fi
+
+$(objtree)/dtbimg.cfg: FORCE
+	rm -f $@.tmp
+	$(foreach f,$(ABS_DTB2_FILES),$(call mk_dtbimg_cfg,$(f),$@.tmp))
+	if ! cmp -s $@.tmp $@; then \
+		mv $@.tmp $@; \
+	else \
+		rm $@.tmp; \
+	fi
+
+dtbs: prepare scripts $(objtree)/dtboimg.cfg $(objtree)/dtbimg.cfg
 	$(Q)$(MAKE) $(build)=$(boot)/dts
 
 dtbs_install:

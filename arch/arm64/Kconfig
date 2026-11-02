@@ -974,6 +974,9 @@ config HW_PERF_EVENTS
 	def_bool y
 	depends on ARM_PMU
 
+config BOOT_INFO
+	def_bool y
+
 config SYS_SUPPORTS_HUGETLBFS
 	def_bool y
 
@@ -1696,3 +1699,9 @@ source "arch/arm64/kvm/Kconfig"
 if CRYPTO
 source "arch/arm64/crypto/Kconfig"
 endif
+
+config HWCONF_MANAGER
+	bool "Hardware configuration and monitor information"
+	default y
+	help
+	  Hardware configuration and monitor information
