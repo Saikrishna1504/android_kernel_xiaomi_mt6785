@@ -196,7 +196,6 @@ static struct snd_soc_dai_driver mtk_dai_gain_driver[] = {
 		.ops = &mtk_dai_gain_ops,
 		.symmetric_rates = 1,
 		.symmetric_channels = 1,
-		.symmetric_samplebits = 1,
 	},
 	{
 		.name = "HW Gain 2",
@@ -218,7 +217,6 @@ static struct snd_soc_dai_driver mtk_dai_gain_driver[] = {
 		.ops = &mtk_dai_gain_ops,
 		.symmetric_rates = 1,
 		.symmetric_channels = 1,
-		.symmetric_samplebits = 1,
 	},
 };
 

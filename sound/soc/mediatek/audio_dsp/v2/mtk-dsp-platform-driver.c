@@ -256,6 +256,7 @@ static int dsp_capture_raw_default_get(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+#if !IS_ENABLED(CONFIG_MTK_AUDIODSP_LEGACY)
 static int dsp_fm_default_set(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
@@ -272,6 +273,8 @@ static int dsp_fm_default_get(struct snd_kcontrol *kcontrol,
 		get_task_attr(AUDIO_TASK_FM_ADSP_ID, ADSP_TASK_ATTR_DEFAULT);
 	return 0;
 }
+
+#endif
 
 static int dsp_primary_runtime_set(struct snd_kcontrol *kcontrol,
 					  struct snd_ctl_elem_value *ucontrol)
@@ -492,6 +495,7 @@ static int dsp_capture_raw_runtime_get(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+#if !IS_ENABLED(CONFIG_MTK_AUDIODSP_LEGACY)
 static int dsp_fm_runtime_set(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
@@ -508,6 +512,8 @@ static int dsp_fm_runtime_get(struct snd_kcontrol *kcontrol,
 		get_task_attr(AUDIO_TASK_FM_ADSP_ID, ADSP_TASK_ATTR_RUNTIME);
 	return 0;
 }
+
+#endif
 
 static int dsp_captureul1_ref_runtime_set(struct snd_kcontrol *kcontrol,
 					  struct snd_ctl_elem_value *ucontrol)
@@ -696,8 +702,10 @@ static const struct snd_kcontrol_new dsp_platform_kcontrols[] = {
 	SOC_SINGLE_EXT("dsp_captureraw_default_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_capture_raw_default_get,
 		       dsp_capture_raw_default_set),
+#if !IS_ENABLED(CONFIG_MTK_AUDIODSP_LEGACY)
 	SOC_SINGLE_EXT("dsp_fm_default_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_fm_default_get, dsp_fm_default_set),
+#endif
 	SOC_SINGLE_EXT("dsp_primary_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_primary_runtime_get, dsp_primary_runtime_set),
 	SOC_SINGLE_EXT("dsp_deepbuf_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
@@ -724,8 +732,10 @@ static const struct snd_kcontrol_new dsp_platform_kcontrols[] = {
 	SOC_SINGLE_EXT("dsp_captureraw_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_capture_raw_runtime_get,
 		       dsp_capture_raw_runtime_set),
+#if !IS_ENABLED(CONFIG_MTK_AUDIODSP_LEGACY)
 	SOC_SINGLE_EXT("dsp_fm_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_fm_runtime_get, dsp_fm_runtime_set),
+#endif
 	SOC_SINGLE_EXT("audio_dsp_wakelock", SND_SOC_NOPM, 0, 0x1, 0,
 		       dsp_wakelock_get, dsp_wakelock_set),
 	SOC_SINGLE_EXT("dsp_call_final_runtime_en", SND_SOC_NOPM, 0, 0x1, 0,
@@ -1319,8 +1329,8 @@ static int mtk_dsp_pcm_hw_params(struct snd_pcm_substream *substream,
 	/* send to task with hw_param information , buffer and pcm attribute */
 	mtk_scp_ipi_send(get_dspscene_by_dspdaiid(id), AUDIO_IPI_PAYLOAD,
 			 AUDIO_IPI_MSG_NEED_ACK, AUDIO_DSP_TASK_HWPARAM,
-			 sizeof(dsp->dsp_mem[id].msg_atod_share_buf.phy_addr),
-			 0,
+			 sizeof(unsigned int),
+			 (unsigned int)dsp->dsp_mem[id].msg_atod_share_buf.phy_addr,
 			 (char *)&dsp->dsp_mem[id].msg_atod_share_buf.phy_addr);
 
 	return ret;
@@ -1417,8 +1427,8 @@ static int mtk_dsp_pcm_hw_prepare(struct snd_pcm_substream *substream)
 	/* send to task with prepare status */
 	mtk_scp_ipi_send(get_dspscene_by_dspdaiid(id), AUDIO_IPI_PAYLOAD,
 			 AUDIO_IPI_MSG_NEED_ACK, AUDIO_DSP_TASK_PREPARE,
-			 sizeof(dsp->dsp_mem[id].msg_atod_share_buf.phy_addr),
-			 0,
+			 sizeof(unsigned int),
+			 (unsigned int)dsp->dsp_mem[id].msg_atod_share_buf.phy_addr,
 			 (char *)&dsp->dsp_mem[id].msg_atod_share_buf.phy_addr);
 	return ret;
 }
@@ -1437,7 +1447,7 @@ static int mtk_dsp_start(struct snd_pcm_substream *substream,
 	}
 
 	dsp_mem = &dsp->dsp_mem[id];
-	dev_info(dsp->dev, "%s() task id:%s %s\n",
+	dev_info(dsp->dev, "%s() task id:%d %s\n",
 		 __func__, id,
 		 dsp_mem->adsp_xrun_flag ? "adsp xrun" : "");
 
@@ -1554,8 +1564,8 @@ static int mtk_dsp_pcm_copy_dl(struct snd_pcm_substream *substream,
 	ret = mtk_scp_ipi_send(
 			get_dspscene_by_dspdaiid(id), AUDIO_IPI_PAYLOAD,
 			ack_type, AUDIO_DSP_TASK_DLCOPY,
-			sizeof(dsp_mem->msg_atod_share_buf.phy_addr),
-			0,
+			sizeof(unsigned int),
+			(unsigned int)dsp_mem->msg_atod_share_buf.phy_addr,
 			(char *)&dsp_mem->msg_atod_share_buf.phy_addr);
 
 	return ret;
@@ -1608,8 +1618,8 @@ static int mtk_dsp_pcm_copy_ul(struct snd_pcm_substream *substream,
 	ret = mtk_scp_ipi_send(
 			get_dspscene_by_dspdaiid(id), AUDIO_IPI_PAYLOAD,
 			AUDIO_IPI_MSG_NEED_ACK, AUDIO_DSP_TASK_ULCOPY,
-			sizeof(dsp_mem->msg_atod_share_buf.phy_addr),
-			0,
+			sizeof(unsigned int),
+			(unsigned int)dsp_mem->msg_atod_share_buf.phy_addr,
 			(char *)&dsp_mem->msg_atod_share_buf.phy_addr);
 
 #ifdef DEBUG_VERBOSE

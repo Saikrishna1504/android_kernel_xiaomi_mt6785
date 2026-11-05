@@ -115,10 +115,12 @@ uint32_t audio_get_dsp_id(const uint8_t task)
 	case TASK_SCENE_AUD_DAEMON_B:
 	case TASK_SCENE_KTV:
 	case TASK_SCENE_CAPTURE_RAW:
+#if !IS_ENABLED(CONFIG_MTK_AUDIODSP_LEGACY)
 	case TASK_SCENE_FM_ADSP:
 	case TASK_SCENE_PHONE_CALL_SUB:
 	case TASK_SCENE_BLECALLDL:
 	case TASK_SCENE_BLECALLUL:
+#endif
 		dsp_id = AUDIO_OPENDSP_USE_HIFI3_A;
 		break;
 	default:

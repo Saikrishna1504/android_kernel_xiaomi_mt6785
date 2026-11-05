@@ -15,10 +15,13 @@
 #include "adsp_ipi_queue.h"
 #include "adsp_mbox.h"
 #include "adsp_core.h"
-#include "adsp_timesync.h"
 
 /* protect access tcm if set reset flag */
 rwlock_t access_rwlock;
+
+/* timesync */
+struct timesync_t adsp_timesync_dram;
+void *adsp_timesync_ptr = &adsp_timesync_dram; /* extern to adsp_help.h */
 
 /* notifier */
 static BLOCKING_NOTIFIER_HEAD(adsp_notifier_list);
@@ -65,7 +68,6 @@ bool is_adsp_system_running(void)
 	}
 	return false;
 }
-EXPORT_SYMBOL(is_adsp_system_running);
 
 void __iomem *adsp_get_sharedmem_base(struct adsp_priv *pdata, int id)
 {
@@ -162,10 +164,6 @@ enum adsp_ipi_status adsp_send_message(enum adsp_ipi_id id, void *buf,
 		return ADSP_IPI_ERROR;
 	}
 
-	if (id == ADSP_IPI_DVFS_SUSPEND) {
-		set_adsp_state(pdata, ADSP_SUSPENDING);
-	}
-
 	if (len > (SHARE_BUF_SIZE - 16) || buf == NULL) {
 		pr_info("%s(), %s buffer error", __func__, "adsp");
 		return ADSP_IPI_ERROR;
@@ -188,13 +186,10 @@ static irqreturn_t adsp_irq_dispatcher(int irq, void *data)
 	struct irq_t *pdata = (struct irq_t *)data;
 
 	adsp_mt_clr_spm(pdata->cid);
-
-	if (pdata->irq_cb)
-		pdata->irq_cb(irq, pdata->data, pdata->cid);
-
-	if (pdata->clear_irq)
-		pdata->clear_irq(pdata->cid);
-
+	if (!pdata->irq_cb || !pdata->clear_irq)
+		return IRQ_NONE;
+	pdata->clear_irq(pdata->cid);
+	pdata->irq_cb(irq, pdata->data, pdata->cid);
 	return IRQ_HANDLED;
 }
 
@@ -247,6 +242,15 @@ void switch_adsp_power(bool on)
 	}
 }
 
+void timesync_to_adsp(struct adsp_priv *pdata, u32 fz)
+{
+	adsp_timesync_dram.freeze = fz;
+	adsp_timesync_dram.version++;
+	adsp_timesync_dram.version &= 0xff;
+	adsp_copy_to_sharedmem(pdata, ADSP_SHAREDMEM_TIMESYNC,
+			&adsp_timesync_dram, sizeof(adsp_timesync_dram));
+}
+
 void adsp_sram_restore_snapshot(struct adsp_priv *pdata)
 {
 	if (!pdata->itcm || !pdata->itcm_snapshot || !pdata->itcm_size ||
@@ -290,7 +294,7 @@ int adsp_reset(void)
 	adsp_mt_clear();
 
 	/* choose default clk mux */
-	adsp_set_clock_freq(CLK_DEFAULT_26M_CK);
+	adsp_set_clock_freq(CLK_TOP_CLK26M);
 	adsp_set_clock_freq(CLK_DEFAULT_INIT_CK);
 
 	/* restore tcm to initial state */
@@ -304,6 +308,7 @@ int adsp_reset(void)
 		pdata = adsp_cores[cid];
 
 		adsp_mt_sw_reset(cid);
+		timesync_to_adsp(pdata, APTIME_UNFREEZE);
 		reinit_completion(&pdata->done);
 
 		adsp_mt_run(cid);
@@ -373,9 +378,8 @@ static int __init adsp_init(void)
 	adsp_ipi_registration(ADSP_IPI_DVFS_SUSPEND,
 			      adsp_suspend_ipi_handler,
 			      "adsp_suspend_ack");
-	adsp_timesync_init();
 
-	pr_info("%s, ret(%d)\n", __func__, ret);
+	pr_debug("%s, ret(%d)\n", __func__, ret);
 	return ret;
 }
 
@@ -427,11 +431,11 @@ static int __init adsp_module_init(void)
 	}
 
 	adsp_deregister_feature(SYSTEM_FEATURE_ID);
-	pr_info("%s done\n", __func__);
+	pr_debug("%s done\n", __func__);
 	return ret;
 
 ERROR:
-	pr_info("%s fail ret(%d)\n", __func__, ret);
+	pr_err("%s fail ret(%d)\n", __func__, ret);
 	return ret;
 }
 

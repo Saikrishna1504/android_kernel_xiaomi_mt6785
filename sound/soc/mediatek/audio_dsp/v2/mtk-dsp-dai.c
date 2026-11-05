@@ -155,6 +155,7 @@ static struct snd_soc_dai_driver mtk_dai_dsp_driver[] = {
 				.formats = MTK_I2S_FORMATS,
 			},
 	},
+#if !IS_ENABLED(CONFIG_MTK_AUDIODSP_LEGACY)
 	{
 		.name = "audio_task_fm_adsp_dai",
 		.id = AUDIO_TASK_FM_ADSP_ID,
@@ -166,6 +167,7 @@ static struct snd_soc_dai_driver mtk_dai_dsp_driver[] = {
 				.formats = MTK_I2S_FORMATS,
 			},
 	},
+#endif
 };
 
 int dai_dsp_register(struct platform_device *pdev, struct mtk_base_dsp *dsp)

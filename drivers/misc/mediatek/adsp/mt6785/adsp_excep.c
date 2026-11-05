@@ -11,9 +11,7 @@
 #include <linux/mutex.h>
 #include <linux/delay.h>
 #include <linux/io.h>
-#if IS_ENABLED(CONFIG_PM_WAKELOCKS)
 #include <linux/pm_wakeup.h>
-#endif
 #include <mt-plat/aee.h>
 #include "adsp_reg.h"
 #include "adsp_core.h"
@@ -24,11 +22,9 @@
 
 #define ADSP_MISC_EXTRA_SIZE    0x400 //1KB
 #define ADSP_MISC_BUF_SIZE      0x10000 //64KB
-#define ADSP_TEST_EE_PATTERN    "Assert-Test"
 
 static char adsp_ke_buffer[ADSP_KE_DUMP_LEN];
 static struct adsp_exception_control excep_ctrl;
-static bool suppress_test_ee;
 
 static u32 copy_from_buffer(void *dest, size_t destsize, const void *src,
 			    size_t srcsize, u32 offset, size_t request)
@@ -138,11 +134,9 @@ static int dump_buffer(struct adsp_exception_control *ctrl, int coredump_id)
 	n += dump_adsp_shared_memory(buf + n, total - n, coredump_id);
 	n += dump_adsp_shared_memory(buf + n, total - n, ADSP_A_LOGGER_MEM_ID);
 
-	mutex_lock(&ctrl->buffer_lock);
 	reinit_completion(&ctrl->done);
 	ctrl->buf_backup = buf;
 	ctrl->buf_size = total;
-	mutex_unlock(&ctrl->buffer_lock);
 
 	pr_debug("%s, vmalloc size %u, buffer %p, dump_size %u",
 		 __func__, total, buf, n);
@@ -181,20 +175,13 @@ static void adsp_exception_dump(struct adsp_exception_control *ctrl)
 	if (pdata->id == ADSP_A_ID)
 		coredump_id = ADSP_A_CORE_DUMP_MEM_ID;
 
-	coredump = adsp_get_reserve_mem_virt(coredump_id);
-	coredump_size = adsp_get_reserve_mem_size(coredump_id);
-
-	if (suppress_test_ee && coredump
-	    && strstr(coredump->assert_log, ADSP_TEST_EE_PATTERN)) {
-		pr_info("%s, suppress Test EE dump", __func__);
-		return;
-	}
-
 	if (dump_flag) {
 		ret = dump_buffer(ctrl, coredump_id);
 		if (ret < 0)
 			pr_info("%s, excep dump fail ret(%d)", __func__, ret);
 	}
+	coredump = adsp_get_reserve_mem_virt(coredump_id);
+	coredump_size = adsp_get_reserve_mem_size(coredump_id);
 
 	n += snprintf(detail + n, ADSP_AED_STR_LEN - n, "%s %s\n",
 		      pdata->name, aed_type);
@@ -205,9 +192,9 @@ static void adsp_exception_dump(struct adsp_exception_control *ctrl)
 			      coredump->exccause,
 			      coredump->excvaddr);
 		n += snprintf(detail + n, ADSP_AED_STR_LEN - n,
-			      "CRDISPATCH_KEY:ADSP exception/%s\n",
+			      "CRDISPATCH_KEY:ADSP exception/%.31s\n",
 			      coredump->task_name);
-		n += snprintf(detail + n, ADSP_AED_STR_LEN - n, "%s",
+		n += snprintf(detail + n, ADSP_AED_STR_LEN - n, "%.511s",
 			      coredump->assert_log);
 	}
 	pr_info("%s", detail);
@@ -226,9 +213,7 @@ void adsp_aed_worker(struct work_struct *ws)
 	int cid = 0, ret = 0, retry = 0;
 
 	/* wake lock AP*/
-#if IS_ENABLED(CONFIG_PM_WAKELOCKS)
-	__pm_stay_awake(ctrl->wakeup_lock);
-#endif
+	__pm_stay_awake(&ctrl->wakeup_lock);
 
 	/* stop adsp, set reset state */
 	for (cid = 0; cid < ADSP_CORE_TOTAL; cid++) {
@@ -274,28 +259,20 @@ void adsp_aed_worker(struct work_struct *ws)
 
 	adsp_extern_notify_chain(ADSP_EVENT_READY);
 	adsp_deregister_feature(SYSTEM_FEATURE_ID);
-#if IS_ENABLED(CONFIG_PM_WAKELOCKS)
-	__pm_relax(ctrl->wakeup_lock);
-#endif
+
+	__pm_relax(&ctrl->wakeup_lock);
 }
 
 bool adsp_aed_dispatch(enum adsp_excep_id type, void *data)
 {
 	struct adsp_exception_control *ctrl = &excep_ctrl;
-	int ret = 0;
 
-	mutex_lock(&ctrl->buffer_lock);
-	if (work_busy(&ctrl->aed_work)) {
-		mutex_unlock(&ctrl->buffer_lock);
+	if (work_busy(&ctrl->aed_work))
 		return false;
-	}
 
 	ctrl->excep_id = type;
 	ctrl->priv_data = data;
-	ret = queue_work(ctrl->workq, &ctrl->aed_work);
-	mutex_unlock(&ctrl->buffer_lock);
-
-	return ret;
+	return queue_work(ctrl->workq, &ctrl->aed_work);
 }
 
 static void adsp_wdt_counter_reset(struct timer_list *t)
@@ -307,8 +284,7 @@ static void adsp_wdt_counter_reset(struct timer_list *t)
 /*
  * init a work struct
  */
-int init_adsp_exception_control(struct device *dev,
-				struct workqueue_struct *workq,
+int init_adsp_exception_control(struct workqueue_struct *workq,
 				struct wait_queue_head *waitq)
 {
 	struct adsp_exception_control *ctrl = &excep_ctrl;
@@ -318,12 +294,9 @@ int init_adsp_exception_control(struct device *dev,
 	ctrl->buf_backup = NULL;
 	ctrl->buf_size = 0;
 	mutex_init(&ctrl->lock);
-	mutex_init(&ctrl->buffer_lock);
 	init_completion(&ctrl->done);
 	INIT_WORK(&ctrl->aed_work, adsp_aed_worker);
-#if IS_ENABLED(CONFIG_PM_WAKELOCKS)
-	ctrl->wakeup_lock = wakeup_source_register(dev, "adsp wakelock");
-#endif
+	wakeup_source_init(&ctrl->wakeup_lock, "adsp wakelock");
 	timer_setup(&ctrl->wdt_timer, adsp_wdt_counter_reset, 0);
 
 	return 0;
@@ -340,37 +313,43 @@ void adsp_wdt_handler(int irq, void *data, int cid)
 
 void get_adsp_misc_buffer(unsigned long *vaddr, unsigned long *size)
 {
-	struct adsp_priv *pdata = NULL;
-	struct log_info_s *log_info = NULL;
-	struct buffer_info_s *buf_info = NULL;
 	void *buf = adsp_ke_buffer;
 	void *addr = NULL;
-	unsigned int w_pos, r_pos, buf_size;
+	u32 len =  ADSP_MISC_BUF_SIZE;
+
+	unsigned int w_pos, r_pos;
 	unsigned int data_len[2];
-	unsigned int id = 0, n = 0;
-	unsigned int part_len = ADSP_MISC_BUF_SIZE / ADSP_CORE_TOTAL;
+	struct adsp_priv *pdata = NULL;
+	struct log_ctrl_s *ctrl;
+	struct buffer_info_s *buf_info;
+	u32 id;
+	u32 n = 0, part_len = len / ADSP_CORE_TOTAL;
 
 	memset(buf, 0, ADSP_KE_DUMP_LEN);
 
 	for (id = 0; id < ADSP_CORE_TOTAL; id++) {
 		w_pos = 0;
 		pdata = get_adsp_core_by_id(id);
-		if (!pdata || !pdata->log_ctrl ||
-		    !pdata->log_ctrl->inited || !pdata->log_ctrl->priv)
+		if (!pdata)
 			goto ERROR;
 
-		log_info = (struct log_info_s *)pdata->log_ctrl->priv;
-		buf_info = (struct buffer_info_s *)(pdata->log_ctrl->priv
-						  + log_info->info_ofs);
+		ctrl = pdata->log_ctrl;
+		addr = (void *)ctrl;
+		if (!addr)
+			goto ERROR;
 
-		buf_size = log_info->buff_size;
+		buf_info = (struct buffer_info_s *)(addr + ctrl->info_ofs);
+
+		if (!ctrl->inited)
+			goto ERROR;
+
 		memcpy_fromio(&w_pos, &buf_info->w_pos, sizeof(w_pos));
 
-		if (w_pos >= buf_size)
-			w_pos -= buf_size;
-
+		w_pos += ADSP_MISC_EXTRA_SIZE;
+		if (w_pos >= ctrl->buff_size)
+			w_pos -= ctrl->buff_size;
 		if (w_pos < part_len) {
-			r_pos = buf_size + w_pos - part_len;
+			r_pos = ctrl->buff_size + w_pos - part_len;
 			data_len[0] = part_len - w_pos;
 			data_len[1] = w_pos;
 		} else {
@@ -379,7 +358,6 @@ void get_adsp_misc_buffer(unsigned long *vaddr, unsigned long *size)
 			data_len[1] = 0;
 		}
 
-		addr = pdata->log_ctrl->priv + log_info->buff_ofs;
 		memcpy(buf + n, addr + r_pos, data_len[0]);
 		n += data_len[0];
 		memcpy(buf + n, addr, data_len[1]);
@@ -388,7 +366,7 @@ void get_adsp_misc_buffer(unsigned long *vaddr, unsigned long *size)
 
 	/* return value */
 	*vaddr = (unsigned long)buf;
-	*size = n;
+	*size = len;
 	return;
 
 ERROR:
@@ -450,7 +428,6 @@ static ssize_t adsp_dump_show(struct file *filep, struct kobject *kobj,
 	ssize_t n = 0;
 	struct adsp_exception_control *ctrl = &excep_ctrl;
 
-	mutex_lock(&ctrl->buffer_lock);
 	if (ctrl->buf_backup) {
 		n = copy_from_buffer(buf, -1, ctrl->buf_backup,
 			ctrl->buf_size, offset, size);
@@ -464,7 +441,6 @@ static ssize_t adsp_dump_show(struct file *filep, struct kobject *kobj,
 			complete(&ctrl->done);
 		}
 	}
-	mutex_unlock(&ctrl->buffer_lock);
 
 	return n;
 }
@@ -538,21 +514,6 @@ struct bin_attribute bin_attr_adsp_dump_log = {
 	.read = adsp_dump_log_show,
 };
 
-static inline ssize_t suppress_ee_store(struct device *dev,
-		struct device_attribute *attr,
-		const char *buf, size_t count)
-{
-	unsigned int input = 0;
-
-	if (kstrtouint(buf, 0, &input) != 0)
-		return -EINVAL;
-
-	suppress_test_ee = !!input;
-
-	return count;
-}
-DEVICE_ATTR_WO(suppress_ee);
-
 static struct bin_attribute *adsp_excep_bin_attrs[] = {
 	&bin_attr_adsp_dump,
 	&bin_attr_adsp_dump_ke,
@@ -560,13 +521,7 @@ static struct bin_attribute *adsp_excep_bin_attrs[] = {
 	NULL,
 };
 
-static struct attribute *adsp_excep_attrs[] = {
-	&dev_attr_suppress_ee.attr,
-	NULL,
-};
-
 struct attribute_group adsp_excep_attr_group = {
-	.attrs = adsp_excep_attrs,
 	.bin_attrs = adsp_excep_bin_attrs,
 };
 
