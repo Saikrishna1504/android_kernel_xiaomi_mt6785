@@ -53,9 +53,9 @@ ssize_t led_trigger_store(struct device *dev, struct device_attribute *attr,
 	list_for_each_entry(trig, &trigger_list, next_trig) {
 		if (sysfs_streq(buf, trig->name)) {
 			down_write(&led_cdev->trigger_lock);
-			led_trigger_set(led_cdev, trig);
+			if (led_cdev->trigger != trig)
+				led_trigger_set(led_cdev, trig);
 			up_write(&led_cdev->trigger_lock);
-
 			up_read(&triggers_list_lock);
 			goto unlock;
 		}

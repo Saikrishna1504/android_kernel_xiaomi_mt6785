@@ -979,6 +979,11 @@ static void mt6360_led_bright_set(
 	} else {
 		if (!led->blink_delay_on || !led->blink_delay_off)
 			mt6360_rgbled_change_mode(led, MT_LED_CC_MODE);
+		ret = mt6360_pmu_reg_update_bits(
+			rgbled_info->mpi, MT6360_PMU_RGB_EN,
+			en_mask, en_mask);
+		if (ret < 0)
+			dev_err(led->dev, "update enable bit fail\n");
 		mt6360_led_enable_dwork(led);
 	}
 }
@@ -1122,12 +1127,9 @@ static int mt6360_led_blink_set(struct led_classdev *led,
 
 	led->blink_delay_on = *delay_on;
 	led->blink_delay_off = *delay_off;
-	if (!led->brightness) {
+	if (!led->brightness)
 		led->brightness = led->max_brightness;
-		mt6360_led_bright_set(led, led->brightness);
-	} else {
-		mt6360_led_enable_dwork(led);
-	}
+	mt6360_led_bright_set(led, led->brightness);
 
 	return ret;
 }

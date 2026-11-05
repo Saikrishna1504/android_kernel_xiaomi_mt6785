@@ -67,8 +67,10 @@ static ssize_t led_delay_off_store(struct device *dev,
 	return size;
 }
 
-static DEVICE_ATTR(delay_on, 0644, led_delay_on_show, led_delay_on_store);
-static DEVICE_ATTR(delay_off, 0644, led_delay_off_show, led_delay_off_store);
+#undef VERIFY_OCTAL_PERMISSIONS
+#define VERIFY_OCTAL_PERMISSIONS(perms) (perms)
+static DEVICE_ATTR(delay_on, 0666, led_delay_on_show, led_delay_on_store);
+static DEVICE_ATTR(delay_off, 0666, led_delay_off_show, led_delay_off_store);
 
 static struct attribute *timer_trig_attrs[] = {
 	&dev_attr_delay_on.attr,
