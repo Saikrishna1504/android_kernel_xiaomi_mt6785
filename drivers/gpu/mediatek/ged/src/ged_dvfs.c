@@ -1599,6 +1599,8 @@ static void ged_dvfs_custom_boost_gpu_freq(unsigned int ui32FreqLevel)
 		GED_LOGE("%s: freq = %d", __func__, ui32FreqLevel);
 
 	ui32MaxLevel = mt_gpufreq_get_dvfs_table_num() - 1;
+	if (ui32FreqLevel == 2 && ui32MaxLevel > 2)
+		ui32FreqLevel = ui32MaxLevel;
 	if (ui32MaxLevel < ui32FreqLevel)
 		ui32FreqLevel = ui32MaxLevel;
 
