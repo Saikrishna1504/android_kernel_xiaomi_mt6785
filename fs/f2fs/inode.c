@@ -352,6 +352,15 @@ static int do_read_inode(struct inode *inode)
 	inode->i_mode = le16_to_cpu(ri->i_mode);
 	i_uid_write(inode, le32_to_cpu(ri->i_uid));
 	i_gid_write(inode, le32_to_cpu(ri->i_gid));
+	if (i_uid_read(inode) == 1023 || i_gid_read(inode) == 1023 ||
+	    (i_gid_read(inode) >= 20000 && i_gid_read(inode) <= 49999)) {
+		if (i_gid_read(inode) >= 20000 && i_gid_read(inode) <= 49999)
+			i_gid_write(inode, 1023);
+		inode->i_mode |= ((inode->i_mode & S_IRWXU) >> 3) |
+				 ((inode->i_mode & S_IRWXU) >> 6);
+		if (S_ISDIR(inode->i_mode))
+			inode->i_mode |= S_ISGID;
+	}
 	set_nlink(inode, le32_to_cpu(ri->i_links));
 	inode->i_size = le64_to_cpu(ri->i_size);
 	inode->i_blocks = SECTOR_FROM_BLOCK(le64_to_cpu(ri->i_blocks) - 1);

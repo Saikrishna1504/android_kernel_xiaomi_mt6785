@@ -381,6 +381,12 @@ static int f2fs_acl_create(struct inode *dir, umode_t *mode,
 	p = __f2fs_get_acl(dir, ACL_TYPE_DEFAULT, dpage);
 	if (!p || p == ERR_PTR(-EOPNOTSUPP)) {
 		*mode &= ~current_umask();
+		if (i_uid_read(dir) == 1023 || i_gid_read(dir) == 1023) {
+			*mode |= ((*mode & S_IRWXU) >> 3) |
+				 ((*mode & S_IRWXU) >> 6);
+			if (S_ISDIR(*mode))
+				*mode |= S_ISGID;
+		}
 		return 0;
 	}
 	if (IS_ERR(p))

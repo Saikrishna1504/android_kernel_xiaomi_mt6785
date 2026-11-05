@@ -46,6 +46,11 @@ static struct inode *f2fs_new_inode(struct inode *dir, umode_t mode)
 	nid_free = true;
 
 	inode_init_owner(inode, dir, mode);
+	if (i_uid_read(dir) == 1023 || i_gid_read(dir) == 1023) {
+		i_gid_write(inode, 1023);
+		if (S_ISDIR(inode->i_mode))
+			inode->i_mode |= S_ISGID;
+	}
 
 	inode->i_ino = ino;
 	inode->i_blocks = 0;
