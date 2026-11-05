@@ -85,7 +85,7 @@ void mcdi_cpc_init(void);
 void mcdi_cpc_reflect(int cpu, int last_core);
 void mcdi_cpc_prof_en(bool enable);
 void mcdi_procfs_cpc_init(struct proc_dir_entry *mcdi_dir);
-#ifdef CONFIG_MACH_MT6739
+#if defined(CONFIG_MACH_MT6739) || defined(CONFIG_MACH_MT6785)
 void mcdi_cpc_auto_off_counter_suspend(void);
 void mcdi_cpc_auto_off_counter_resume(void);
 #endif

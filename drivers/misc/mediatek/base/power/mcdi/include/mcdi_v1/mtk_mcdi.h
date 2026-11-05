@@ -46,7 +46,7 @@ void _mcdi_cpu_iso_mask(unsigned int iso_mask);
 void mcdi_wakeup_all_cpu(void);
 bool __mcdi_pause(unsigned int id, bool paused);
 
-#ifndef CONFIG_MACH_MT6739
+#if !defined(CONFIG_MACH_MT6739) && !defined(CONFIG_MACH_MT6785)
 static inline size_t mt_secure_call(size_t function_id, size_t arg0,
 				    size_t arg1, size_t arg2, size_t arg3)
 {

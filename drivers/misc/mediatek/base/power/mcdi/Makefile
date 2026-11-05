@@ -12,7 +12,7 @@
 #
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/include/
 
-ifeq ($(CONFIG_MACH_MT6739), y)
+ifeq ($(filter y,$(CONFIG_MACH_MT6739) $(CONFIG_MACH_MT6785)),y)
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/mcdi/include/
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/mcdi/$(CONFIG_MTK_PLATFORM)/
 obj-y += mtk_mcdi_governor_v2.o
@@ -75,5 +75,5 @@ endif
 
 ifeq ($(CONFIG_MACH_MT6785), y)
 ccflags-y += -I$(srctree)/drivers/misc/mediatek/base/power/mcdi/include/mcdi_v1/
-obj-y += mcdi_v1/
+obj-y += mcdi_v2/
 endif
