@@ -124,7 +124,14 @@ end:
 
 static bool mtk_is_pdc_ready(struct charger_manager *info)
 {
-	struct mt_charger	*mt_chg = power_supply_get_drvdata(info->usb_psy);
+	struct mt_charger *mt_chg;
+
+	if (!info || !info->usb_psy)
+		return false;
+
+	mt_chg = power_supply_get_drvdata(info->usb_psy);
+	if (!mt_chg)
+		return false;
 
 	if (info->pd_type == MTK_PD_CONNECT_PE_READY_SNK ||
 		info->pd_type == MTK_PD_CONNECT_PE_READY_SNK_PD30) {

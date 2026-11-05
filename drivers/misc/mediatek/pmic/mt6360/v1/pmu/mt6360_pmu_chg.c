@@ -519,9 +519,12 @@ bool is_usb_rdy(struct device *dev)
 	bool ready = false;
 
 	node = of_parse_phandle(dev->of_node, "usb", 0);
+	if (!node)
+		node = of_find_compatible_node(NULL, NULL, "mediatek,mtu3");
 	if (node) {
 		ready = of_property_read_bool(node, "gadget-ready");
 		dev_info(dev, "gadget-ready=%d\n", ready);
+		of_node_put(node);
 	} else
 		dev_info(dev, "usb node missing or invalid\n");
 

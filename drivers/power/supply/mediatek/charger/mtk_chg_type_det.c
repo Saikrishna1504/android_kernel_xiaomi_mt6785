@@ -130,6 +130,7 @@ static int mt_charger_get_property(struct power_supply *psy,
 			val->intval = 1;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_TYPE:
+	case POWER_SUPPLY_PROP_USB_TYPE:
 		val->intval = mtk_chg->chg_type;
 		break;
 	default:
@@ -693,6 +694,9 @@ static int mt_charger_probe(struct platform_device *pdev)
 	mt_chg = devm_kzalloc(&pdev->dev, sizeof(*mt_chg), GFP_KERNEL);
 	if (!mt_chg)
 		return -ENOMEM;
+
+
+	mt_chg->cti = cti;
 
 	mt_chg->dev = &pdev->dev;
 	mt_chg->chg_online = false;

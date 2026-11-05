@@ -1029,7 +1029,7 @@ static struct irq_handler_info handlers[] = {
 extern void dump_regs(struct smb1351_charger *chip);
 #define RP_22K_CUR_LVL 1500
 #define HVDCP_NOTIFY_MS		4000
-#define SDP_NOTIFY_MS		1000
+#define SDP_NOTIFY_MS		25000
 #define MAX_RERUN_APSD_COUNT 3
 static void apsd_update_work(struct work_struct *work)
 {
@@ -2603,9 +2603,9 @@ static int smb1351_enable_chg_type_det(struct charger_device *chg_dev, bool en)
 	/*set smb_susp pin high*/
 	gpio_direction_output(chip->suspend_gpio, 1);
 
-	mutex_lock(&chip->chgdet_lock);
-
 	chip->tcpc_attach = en;
+
+	mutex_lock(&chip->chgdet_lock);
 
 	if (!en) {
 		chip->chg_type = CHARGER_UNKNOWN;
