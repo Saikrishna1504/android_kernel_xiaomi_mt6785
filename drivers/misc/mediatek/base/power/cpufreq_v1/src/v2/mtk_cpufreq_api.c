@@ -7,6 +7,7 @@
 #include "mtk_cpufreq_hybrid.h"
 #include "mtk_cpufreq_platform.h"
 #include <linux/cpufreq.h>
+#include <linux/cpufreq_times.h>
 #include <linux/kthread.h>
 #include <uapi/linux/sched/types.h>
 #include <linux/slab.h>
@@ -30,12 +31,9 @@ int mt_cpufreq_set_by_wfi_load_cluster(unsigned int cluster_id,
 
 #ifdef CONFIG_HYBRID_CPU_DVFS
 	enum mt_cpu_dvfs_id id = (enum mt_cpu_dvfs_id) cluster_id;
-#if defined(CONFIG_MACH_MT6893) || defined(CONFIG_MACH_MT6877) \
-	|| defined(CONFIG_MACH_MT6781)
 	struct mt_cpu_dvfs *p = id_to_cpu_dvfs(id);
-	struct cpufreq_policy *policy = p->mt_policy;
+	struct cpufreq_policy *policy = p ? p->mt_policy : NULL;
 	int cpu;
-#endif
 
 	if (freq < mt_cpufreq_get_freq_by_idx(id, 15))
 		freq = mt_cpufreq_get_freq_by_idx(id, 15);
@@ -45,17 +43,14 @@ int mt_cpufreq_set_by_wfi_load_cluster(unsigned int cluster_id,
 	if (g_pCpuFreqSampler_func_cpi)
 		g_pCpuFreqSampler_func_cpi(id, freq);
 #endif /* CONFIG_MTK_CM_MGR */
-#if defined(CONFIG_MACH_MT6893) || defined(CONFIG_MACH_MT6877) \
-	|| defined(CONFIG_MACH_MT6781)
-	for_each_cpu(cpu, policy->cpus)
-		trace_cpu_frequency(freq, cpu);
-#endif
 	cpuhvfs_set_dvfs(id, freq);
-#if defined(CONFIG_MACH_MT6893) || defined(CONFIG_MACH_MT6877) \
-	|| defined(CONFIG_MACH_MT6781)
-	policy->cur = freq;
-	arch_set_freq_scale(policy->cpus, freq, policy->cpuinfo.max_freq);
-#endif
+	if (p && p->armpll_is_available && policy && policy->governor) {
+		for_each_cpu(cpu, policy->cpus)
+			trace_cpu_frequency(freq, cpu);
+		policy->cur = freq;
+		cpufreq_times_record_transition(policy, freq);
+		arch_set_freq_scale(policy->cpus, freq, policy->cpuinfo.max_freq);
+	}
 #endif
 
 	return 0;

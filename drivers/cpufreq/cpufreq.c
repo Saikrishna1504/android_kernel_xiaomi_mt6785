@@ -733,6 +733,8 @@ static ssize_t store_##file_name					\
 	ret = sscanf(buf, "%lu", &val);					\
 	if (ret != 1)							\
 		return -EINVAL;						\
+	if (val > policy->cpuinfo.max_freq)				\
+		val = policy->cpuinfo.max_freq;				\
 									\
 	ret = freq_qos_update_request(policy->object##_freq_req, val);\
 	return ret >= 0 ? count : ret;					\

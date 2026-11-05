@@ -1147,11 +1147,10 @@ static int _mt_cpufreq_verify(struct cpufreq_policy_data *policy)
 	if (!ret) {
 		p->idx_opp_ppm_base = cpu_dvfs_get_idx_by_freq(p, policy->min);
 		p->idx_opp_ppm_limit = cpu_dvfs_get_idx_by_freq(p, policy->max);
-		pr_info("update cpufreq limit idx min %d---max %d,freq min %d ---max %d\n",
-		p->idx_opp_ppm_base,
-		p->idx_opp_ppm_limit,
-		policy->min,
-		policy->max);
+#ifdef CONFIG_HYBRID_CPU_DVFS
+		cpuhvfs_set_min_max(_get_cpu_dvfs_id(policy->cpu),
+			p->idx_opp_ppm_base, p->idx_opp_ppm_limit);
+#endif
 	}
 
 	return ret;
@@ -1280,6 +1279,8 @@ static int _mt_cpufreq_init(struct cpufreq_policy *policy)
 #endif
 
 #ifdef CONFIG_HYBRID_CPU_DVFS
+		cpuhvfs_set_min_max(id, p->idx_opp_ppm_base,
+				p->idx_opp_ppm_limit);
 #ifdef SINGLE_CLUSTER
 		cpuhvfs_set_cluster_on_off(cpufreq_get_cluster_id(p->cpu_id),
 				1);
@@ -1293,17 +1294,19 @@ static int _mt_cpufreq_init(struct cpufreq_policy *policy)
 	srate_doe();
 #endif
 
-	if (dev_pm_opp_of_get_sharing_cpus(cpu_dev, policy->cpus))
-		tag_pr_notice("failed to share opp framework table\n");
+	if (!em_cpu_get(policy->cpu)) {
+		if (dev_pm_opp_of_get_sharing_cpus(cpu_dev, policy->cpus))
+			tag_pr_notice("failed to share opp framework table\n");
 
-	if (dev_pm_opp_of_cpumask_add_table(policy->cpus))
-		tag_pr_notice("failed to add opp framework table\n");
+		if (dev_pm_opp_of_cpumask_add_table(policy->cpus))
+			tag_pr_notice("failed to add opp framework table\n");
 
-	pd_ret = em_register_perf_domain(policy->cpus, NR_FREQ, &em_cb);
-	tag_pr_notice("energy model register result %d\n", pd_ret);
+		pd_ret = em_register_perf_domain(policy->cpus, NR_FREQ, &em_cb);
+		tag_pr_notice("energy model register result %d\n", pd_ret);
 
-	if (pd_ret)
-		tag_pr_notice("energy model regist fail\n");
+		if (pd_ret)
+			tag_pr_notice("energy model regist fail\n");
+	}
 	if (ret)
 		tag_pr_notice("failed to setup frequency table\n");
 
