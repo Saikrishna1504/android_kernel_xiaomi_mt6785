@@ -703,15 +703,12 @@ static int mtk_pinconf_bias_set_pu_pd(struct mtk_pinctrl *hw,
 	if (arg == MTK_DISABLE) {
 		pu = 0;
 		pd = 0;
-	} else if ((arg == MTK_ENABLE) && pullup) {
+	} else if (pullup) {
 		pu = 1;
 		pd = 0;
-	} else if ((arg == MTK_ENABLE) && !pullup) {
+	} else {
 		pu = 0;
 		pd = 1;
-	} else {
-		err = -EINVAL;
-		goto out;
 	}
 
 	err = mtk_hw_set_value(hw, desc, PINCTRL_PIN_REG_PU, pu);
