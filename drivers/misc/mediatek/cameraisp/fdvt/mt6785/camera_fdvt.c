@@ -1598,7 +1598,6 @@ static signed int ConfigFDVTHW(FDVT_Config *pFdvtConfig)
 	}
 
 	cmdqRecWrite(handle, FDVT_START_HW, 0x1, CMDQ_REG_MASK);
-	cmdqRecWait(handle, CMDQ_EVENT_FDVT_DONE);
 	cmdqRecWrite(handle, FDVT_START_HW, 0x0, CMDQ_REG_MASK);
 #endif
 	/* non-blocking API, Please  use cmdqRecFlushAsync() */

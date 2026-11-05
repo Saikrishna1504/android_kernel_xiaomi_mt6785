@@ -1,7 +1,16 @@
-/* SPDX-License-Identifier: GPL-2.0 */
 /*
- * Copyright (c) 2019 MediaTek Inc.
-*/
+ * Copyright (C) 2015 MediaTek Inc.
+ * Copyright (C) 2021 XiaoMi, Inc.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ */
 
 #ifndef _MT_RSC_H
 #define _MT_RSC_H
@@ -91,34 +100,23 @@ struct RSC_CLEAR_IRQ_STRUCT {
 	unsigned int Status;	/* Input */
 };
 
+
+
+
 struct RSC_Config {
 	unsigned int RSC_CTRL;
 	unsigned int RSC_SIZE;
 	unsigned int RSC_IMGI_C_BASE_ADDR;
-	unsigned int RSC_IMGI_C_FD;
-	unsigned int RSC_IMGI_C_OFFSET;
 	unsigned int RSC_IMGI_C_STRIDE;
 	unsigned int RSC_IMGI_P_BASE_ADDR;
-	unsigned int RSC_IMGI_P_FD;
-	unsigned int RSC_IMGI_P_OFFSET;
 	unsigned int RSC_IMGI_P_STRIDE;
 	unsigned int RSC_MVI_BASE_ADDR;
-	unsigned int RSC_MVI_FD;
-	unsigned int RSC_MVI_OFFSET;
 	unsigned int RSC_MVI_STRIDE;
 	unsigned int RSC_APLI_C_BASE_ADDR;
-	unsigned int RSC_APLI_C_FD;
-	unsigned int RSC_APLI_C_OFFSET;
 	unsigned int RSC_APLI_P_BASE_ADDR;
-	unsigned int RSC_APLI_P_FD;
-	unsigned int RSC_APLI_P_OFFSET;
 	unsigned int RSC_MVO_BASE_ADDR;
-	unsigned int RSC_MVO_FD;
-	unsigned int RSC_MVO_OFFSET;
 	unsigned int RSC_MVO_STRIDE;
 	unsigned int RSC_BVO_BASE_ADDR;
-	unsigned int RSC_BVO_FD;
-	unsigned int RSC_BVO_OFFSET;
 	unsigned int RSC_BVO_STRIDE;
 #define RSC_TUNABLE
 #ifdef RSC_TUNABLE

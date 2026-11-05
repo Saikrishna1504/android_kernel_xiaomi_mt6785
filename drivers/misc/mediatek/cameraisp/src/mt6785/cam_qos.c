@@ -138,7 +138,9 @@ static u32 target_clk;
 			}
 			break;
 		case ISP_IRQ_TYPE_INT_CAMSV_2_ST: /* FALLTHROUGH */
-		case ISP_IRQ_TYPE_INT_CAMSV_3_ST:
+		case ISP_IRQ_TYPE_INT_CAMSV_3_ST: /* FALLTHROUGH */
+		case ISP_IRQ_TYPE_INT_CAMSV_4_ST: /* FALLTHROUGH */
+		case ISP_IRQ_TYPE_INT_CAMSV_5_ST:
 				switch (portID) {
 				case _camsv_imgo_:
 					mm_qos_add_request(
@@ -151,10 +153,6 @@ static u32 target_clk;
 						portID);
 					break;
 				}
-				break;
-		case ISP_IRQ_TYPE_INT_CAMSV_4_ST: /* FALLTHROUGH */
-		case ISP_IRQ_TYPE_INT_CAMSV_5_ST:
-				LOG_NOTICE("unsupported module:%d\n", module);
 				break;
 		default:
 				switch (portID) {
