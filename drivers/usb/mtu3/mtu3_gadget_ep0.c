@@ -71,6 +71,10 @@ __acquires(mtu->lock)
 
 	spin_unlock(&mtu->lock);
 	ret = mtu->gadget_driver->setup(&mtu->g, setup);
+	if (setup->bRequest == USB_REQ_SET_CONFIGURATION) {
+		extern void BATTERY_SetUSBState(int usb_state_value);
+		BATTERY_SetUSBState((setup->wValue & 0xff) ? 2 : 1);
+	}
 	spin_lock(&mtu->lock);
 
 	dev_dbg(mtu->dev, "%s ret %d\n", __func__, ret);

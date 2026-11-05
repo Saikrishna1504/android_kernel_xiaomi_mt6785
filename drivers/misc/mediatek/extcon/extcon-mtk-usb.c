@@ -196,6 +196,8 @@ static int mtk_usb_extcon_psy_init(struct mtk_extcon_info *extcon)
 	union power_supply_propval tval;
 
 	extcon->usb_psy = devm_power_supply_get_by_phandle(dev, "charger");
+	if (IS_ERR_OR_NULL(extcon->usb_psy))
+		extcon->usb_psy = power_supply_get_by_name("charger");
 	if (IS_ERR_OR_NULL(extcon->usb_psy)) {
 		dev_err(dev, "fail to get usb_psy\n");
 		extcon->usb_psy = NULL;
@@ -539,13 +541,15 @@ static void issue_connection_work(unsigned int dr)
 	mtk_usb_extcon_set_role(g_extcon, dr);
 }
 
+static bool pending_usb_connect;
 void mt_usb_connect_v1(void)
 {
 	pr_info("%s in mtk extcon\n", __func__);
+	pending_usb_connect = true;
 
 #if (defined CONFIG_TCPC_CLASS) || (defined CONFIG_CHRDET_VBUS_DETECTION)
 	/* check current role to avoid power role swap issue */
-	if (g_extcon && g_extcon->c_role == DUAL_PROP_DR_NONE)
+	if (g_extcon && g_extcon->c_role != DUAL_PROP_DR_HOST)
 		issue_connection_work(DUAL_PROP_DR_DEVICE);
 #else
 	issue_connection_work(DUAL_PROP_DR_DEVICE);
@@ -687,6 +691,8 @@ static int mtk_usb_extcon_probe(struct platform_device *pdev)
 #endif
 
 	g_extcon = extcon;
+	if (pending_usb_connect)
+		issue_connection_work(DUAL_PROP_DR_DEVICE);
 
 	platform_set_drvdata(pdev, extcon);
 

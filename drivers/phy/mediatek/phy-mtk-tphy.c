@@ -2401,6 +2401,11 @@ static int mtk_tphy_probe(struct platform_device *pdev)
 		struct mtk_phy_instance *instance;
 		struct phy *phy;
 
+		if (!of_find_property(child_np, "reg", NULL)) {
+			tphy->nphys--;
+			continue;
+		}
+
 		instance = devm_kzalloc(dev, sizeof(*instance), GFP_KERNEL);
 		if (!instance) {
 			retval = -ENOMEM;
