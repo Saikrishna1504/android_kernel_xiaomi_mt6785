@@ -70,6 +70,7 @@ obj-$(CONFIG_MACH_MT6779) += dcm_v1/
 obj-$(CONFIG_MACH_MT6781) += dcm_v1/
 obj-$(CONFIG_MACH_MT6739) += dcm_v1/
 obj-$(CONFIG_MACH_MT6768) += dcm_v1/
+obj-$(CONFIG_MACH_MT6785) += dcm_v1/
 obj-$(CONFIG_MACH_MT6877) += dcm_v1/
 obj-$(CONFIG_MACH_MT6833) += dcm_v1/
 obj-$(CONFIG_MACH_MT6885) += dcm_v1/
