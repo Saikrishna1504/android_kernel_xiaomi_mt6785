@@ -220,6 +220,8 @@ static int cmdq_release(struct inode *pInode, struct file *pFile)
 	kfree(pFile->private_data);
 	pFile->private_data = NULL;
 
+	mdp_ioctl_free_readback_slots_by_node(pFile);
+	cmdq_free_write_addr_by_node(CMDQ_CLT_MDP, pFile);
 	CMDQ_VERBOSE("CMDQ driver release end\n");
 
 	return 0;
