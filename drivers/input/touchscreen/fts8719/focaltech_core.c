@@ -785,8 +785,7 @@ static void fts_switch_mode_work(struct work_struct *work)
 		 ts_data->db_wakeup = value - INPUT_EVENT_WAKEUP_MODE_OFF;
 		 FTS_INFO("%s double click wakeup", ts_data->db_wakeup ? "ENABLE" : "DISABLE");
 	}
-	if (!ts_data->suspended)
-		tp_enable_doubleclick(!!ts_data->db_wakeup);
+	tp_enable_doubleclick(!!ts_data->db_wakeup);
 	if (!sw) {
 		kfree(sw);
 		sw = NULL;
@@ -2044,6 +2043,7 @@ static int fts_ts_suspend(struct device *dev)
 #endif
 
 #if FTS_GESTURE_EN
+	tp_enable_doubleclick(!!ts_data->db_wakeup);
 	if (ts_data->db_wakeup) {
 		if (fts_gesture_suspend(ts_data) == 0) {
 			/* Enter into gesture mode(suspend) */
@@ -2100,13 +2100,13 @@ static int fts_ts_resume(struct device *dev)
 #endif
 
 #if FTS_GESTURE_EN
+	tp_enable_doubleclick(!!ts_data->db_wakeup);
 	if (ts_data->db_wakeup) {
 		if (fts_gesture_resume(ts_data) == 0) {
 			ts_data->suspended = false;
 			return 0;
 		}
 	}
-	tp_enable_doubleclick(!!ts_data->db_wakeup);
 #endif
 
 

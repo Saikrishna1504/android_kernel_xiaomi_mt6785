@@ -1688,9 +1688,7 @@ static void nvt_switch_mode_work(struct work_struct *work)
 	}
 
 	/*enable dbclick in resume produce if at suspend state*/
-	if (ts_data->ic_state >= NVT_IC_RESUME_IN) {
-		tp_enable_doubleclick(!!ts->db_wakeup);
-	}
+	tp_enable_doubleclick(!!ts_data->db_wakeup);
 
 	if (!sw) {
 		kfree(sw);
@@ -2816,6 +2814,7 @@ static int32_t nvt_ts_suspend(struct device *dev)
 	NVT_LOG("delay 10 ms\n");
 	mdelay(10);
 
+	tp_enable_doubleclick(!!ts->db_wakeup);
 	if (ts->db_wakeup) {
 		//---write command to enter "wakeup gesture mode"---
 		buf[0] = EVENT_MAP_HOST_CMD;
