@@ -21,6 +21,7 @@
 #include <linux/soc/mediatek/mtk_sip_svc.h>
 #include <linux/soc/mediatek/mtk-pm-qos.h>
 #include <mt-plat/mtk_boot.h>
+#include <mt-plat/mtk_secure_api.h>
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/of_irq.h>
@@ -581,14 +582,84 @@ void ufs_mtk_cfg_unipro_cg(struct ufs_hba *hba, bool enable)
 	}
 }
 
+#define UFS_HIE_PARAM_OFS_CFG_ID         (24)
+#define UFS_HIE_PARAM_OFS_MODE           (16)
+#define UFS_HIE_PARAM_OFS_KEY_TOTAL_BYTE (8)
+#define UFS_HIE_PARAM_OFS_KEY_START_BYTE (0)
+
+enum bc_flags_bits {
+	__BC_CRYPT = 0,
+	__BC_IV_PAGE_IDX,
+	__BC_IV_CTX,
+	__BC_AES_128_XTS,
+	__BC_AES_192_XTS,
+	__BC_AES_256_XTS,
+	__BC_AES_128_CBC,
+	__BC_AES_256_CBC,
+	__BC_AES_128_ECB,
+	__BC_AES_256_ECB,
+};
+
+#define BC_AES_128_XTS	(1UL << __BC_AES_128_XTS)
+#define BC_AES_256_XTS	(1UL << __BC_AES_256_XTS)
+
+static u8 ufshcd_crypto_gie_get_mode(u8 cap_idx)
+{
+	if (cap_idx == 0)
+		return BC_AES_128_XTS;
+	else if (cap_idx == 1)
+		return BC_AES_256_XTS;
+	else
+		return -1;
+}
+
+static int ufs_mtk_program_key(struct ufs_hba *hba,
+			       const union ufs_crypto_cfg_entry *cfg, int slot)
+{
+	int i;
+	unsigned long flags;
+	u32 gie_para;
+	u8 mode;
+
+	mode = ufshcd_crypto_gie_get_mode(cfg->crypto_cap_idx);
+
+	gie_para = ((slot & 0xFF) << UFS_HIE_PARAM_OFS_CFG_ID) |
+		((mode & 0xFF) << UFS_HIE_PARAM_OFS_MODE) |
+		((0x40 & 0xFF) << UFS_HIE_PARAM_OFS_KEY_TOTAL_BYTE);
+
+	/* disable encryption */
+	if (cfg->config_enable == 0)
+		gie_para |= 0x01;
+
+	spin_lock_irqsave(hba->host->host_lock, flags);
+
+	/* init ufs crypto IP for program key by first 8B */
+	mt_secure_call(MTK_SIP_KERNEL_CRYPTO_HIE_CFG_REQUEST,
+		gie_para,
+		le32_to_cpu(cfg->reg_val[0]),
+		le32_to_cpu(cfg->reg_val[1]), 0);
+
+	/* program remaining key */
+	for (i = 2; i < 16; i += 3) {
+		mt_secure_call(MTK_SIP_KERNEL_CRYPTO_HIE_CFG_REQUEST,
+			le32_to_cpu(cfg->reg_val[i]),
+			le32_to_cpu(cfg->reg_val[i + 1]),
+			le32_to_cpu(cfg->reg_val[i + 2]), 0);
+	}
+
+	spin_unlock_irqrestore(hba->host->host_lock, flags);
+
+	return 0;
+}
+
 static void ufs_mtk_crypto_enable(struct ufs_hba *hba)
 {
-	struct arm_smccc_res res;
+	size_t err;
 
-	ufs_mtk_crypto_ctrl(res, 1);
-	if (res.a0) {
-		dev_info(hba->dev, "%s: crypto enable failed, err: %lu\n",
-			 __func__, res.a0);
+	err = mt_secure_call(MTK_SIP_KERNEL_HW_FDE_UFS_CTL, (1 << 2), 0, 0, 0);
+	if (err) {
+		dev_info(hba->dev, "%s: crypto enable failed, err: %zu\n",
+			 __func__, err);
 	}
 }
 
@@ -1619,6 +1690,7 @@ static void ufs_mtk_device_reset(struct ufs_hba *hba)
 	/* disable hba before device reset */
 	ufshcd_hba_stop(hba, true);
 
+	mt_secure_call(MTK_SIP_KERNEL_HW_FDE_UFS_CTL, (1 << 5), 0, 0, 0);
 	ufs_mtk_device_reset_ctrl(0, res);
 
 	/*
@@ -1703,6 +1775,7 @@ static int ufs_mtk_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 		err = ufs_mtk_link_set_lpm(hba);
 		if (err)
 			goto fail;
+		mt_secure_call(MTK_SIP_KERNEL_HW_FDE_UFS_CTL, (1 << 1), 0, 0, 0);
 	}
 
 	if (!ufshcd_is_link_active(hba)) {
@@ -1745,6 +1818,7 @@ static int ufs_mtk_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
 		err = ufs_mtk_link_set_hpm(hba);
 		if (err)
 			goto fail;
+		mt_secure_call(MTK_SIP_KERNEL_HW_FDE_UFS_CTL, (1 << 2), 0, 0, 0);
 	}
 
 	return 0;
@@ -1944,6 +2018,7 @@ static struct ufs_hba_variant_ops ufs_hba_mtk_vops = {
 	.device_reset        = ufs_mtk_device_reset,
 	.abort_handler       = ufs_mtk_abort_handler,
 	.event_notify        = ufs_mtk_event_notify,
+	.program_key         = ufs_mtk_program_key,
 	.has_vcc_always_on   = ufs_mtk_has_vcc_always_on,
 	.has_ufshci_perf_heuristic = ufs_mtk_has_ufshci_perf_heuristic,
 };
@@ -1998,6 +2073,9 @@ static int ufs_mtk_probe(struct platform_device *pdev)
 	boot_type = ufs_mtk_get_boot_type();
 	if (boot_type != BOOTDEV_UFS)
 		return -ENODEV;
+
+	device_rename(dev, "bootdevice");
+	pdev->name = pdev->dev.kobj.name;
 
 	/* perform generic probe */
 	err = ufshcd_pltfrm_init(pdev, &ufs_hba_mtk_vops);
