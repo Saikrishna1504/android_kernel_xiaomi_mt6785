@@ -1503,6 +1503,11 @@ static void GPS_exit(void)
 
 int mtk_wcn_stpgps_drv_init(void)
 {
+	static int gps_drv_inited;
+
+	if (gps_drv_inited)
+		return 0;
+	gps_drv_inited = 1;
 	return GPS_init();
 }
 EXPORT_SYMBOL(mtk_wcn_stpgps_drv_init);

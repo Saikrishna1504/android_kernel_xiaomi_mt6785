@@ -987,6 +987,11 @@ INT32 mtk_wcn_consys_hw_restore(struct device *device)
 INT32 mtk_wcn_consys_hw_init(VOID)
 {
 	INT32 iRet = -1, retry = 0;
+	static INT32 consys_hw_inited;
+
+	if (consys_hw_inited)
+		return 0;
+	consys_hw_inited = 1;
 
 	iRet = platform_driver_register(&mtk_wmt_dev_drv);
 	if (iRet)
@@ -1090,7 +1095,7 @@ INT32 mtk_wcn_consys_co_clock_type(VOID)
 
 P_CONSYS_EMI_ADDR_INFO mtk_wcn_consys_soc_get_emi_phy_add(VOID)
 {
-	if (wmt_consys_ic_ops->consys_ic_soc_get_emi_phy_add)
+	if (wmt_consys_ic_ops && wmt_consys_ic_ops->consys_ic_soc_get_emi_phy_add)
 		return wmt_consys_ic_ops->consys_ic_soc_get_emi_phy_add();
 	else
 		return NULL;
@@ -1098,27 +1103,27 @@ P_CONSYS_EMI_ADDR_INFO mtk_wcn_consys_soc_get_emi_phy_add(VOID)
 
 UINT32 mtk_wcn_consys_read_cpupcr(VOID)
 {
-	if (wmt_consys_ic_ops->consys_ic_read_cpupcr)
+	if (wmt_consys_ic_ops && wmt_consys_ic_ops->consys_ic_read_cpupcr)
 		return wmt_consys_ic_ops->consys_ic_read_cpupcr();
 	return 0;
 }
 
 INT32 mtk_wcn_consys_poll_cpucpr_dump(UINT32 times, UINT32 sleep_ms)
 {
-	if (wmt_consys_ic_ops->consys_ic_poll_cpupcr_dump)
+	if (wmt_consys_ic_ops && wmt_consys_ic_ops->consys_ic_poll_cpupcr_dump)
 		return wmt_consys_ic_ops->consys_ic_poll_cpupcr_dump(times, sleep_ms);
 	return 0;
 }
 
 VOID mtk_wcn_force_trigger_assert_debug_pin(VOID)
 {
-	if (wmt_consys_ic_ops->ic_force_trigger_assert_debug_pin)
+	if (wmt_consys_ic_ops && wmt_consys_ic_ops->ic_force_trigger_assert_debug_pin)
 		wmt_consys_ic_ops->ic_force_trigger_assert_debug_pin();
 }
 
 INT32 mtk_wcn_consys_read_irq_info_from_dts(PINT32 irq_num, PUINT32 irq_flag)
 {
-	if (wmt_consys_ic_ops->consys_ic_read_irq_info_from_dts)
+	if (wmt_consys_ic_ops && wmt_consys_ic_ops->consys_ic_read_irq_info_from_dts)
 		return wmt_consys_ic_ops->consys_ic_read_irq_info_from_dts(g_pdev, irq_num, irq_flag);
 	else
 		return 0;

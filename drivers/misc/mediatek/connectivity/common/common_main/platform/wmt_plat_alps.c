@@ -380,7 +380,9 @@ INT32 wmt_plat_init(P_PWR_SEQ_TIME pPwrSeqTime, UINT32 co_clock_type)
 	osal_sleepable_lock_init(&gOsSLock);
 
 	/* init hw */
-	if (wmt_detect_get_chip_type() != WMT_CHIP_TYPE_SOC)
+	if (wmt_detect_get_chip_type() == WMT_CHIP_TYPE_SOC)
+		iret += mtk_wcn_consys_hw_init();
+	else
 		iret += mtk_wcn_cmb_hw_init(pPwrSeqTime);
 
 	spin_lock_init(&g_bgf_irq_lock.lock);
@@ -1794,7 +1796,10 @@ INT32 wmt_plat_write_emi_l(UINT32 offset, UINT32 value)
 
 UINT32 wmt_plat_get_soc_chipid(VOID)
 {
-	UINT32 chipId = mtk_wcn_consys_soc_chipid();
+	UINT32 chipId;
+
+	mtk_wcn_consys_hw_init();
+	chipId = mtk_wcn_consys_soc_chipid();
 
 	return chipId;
 }
