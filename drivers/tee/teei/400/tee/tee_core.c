@@ -710,6 +710,39 @@ static int tee_ioctl_shm_release(struct tee_context *ctx, unsigned long arg)
 }
 
 
+static int tee_ioctl_shm_alloc(struct tee_context *ctx,
+			       struct tee_ioctl_shm_alloc_data __user *udata)
+{
+	long ret;
+	struct tee_ioctl_shm_alloc_data data;
+	struct tee_shm *shm;
+
+	if (copy_from_user(&data, udata, sizeof(data)))
+		return -EFAULT;
+
+	/* Currently no input flags are supported */
+	if (data.flags)
+		return -EINVAL;
+
+	data.id = -1;
+
+	shm = isee_shm_alloc(ctx, data.size, TEE_SHM_MAPPED | TEE_SHM_DMA_BUF);
+	if (IS_ERR(shm))
+		return PTR_ERR(shm);
+
+	data.id = shm->id;
+	data.flags = shm->flags;
+	data.size = shm->size;
+
+	if (copy_to_user(udata, &data, sizeof(data)))
+		ret = -EFAULT;
+	else
+		ret = isee_shm_get_fd(shm);
+
+	isee_shm_put(shm);
+	return ret;
+}
+
 long tee_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	struct tee_context *ctx = filp->private_data;
@@ -724,6 +757,9 @@ long tee_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	switch (cmd) {
 	case TEE_IOC_VERSION:
 		retVal = tee_ioctl_version(ctx, uarg);
+		break;
+	case TEE_IOC_SHM_ALLOC:
+		retVal = tee_ioctl_shm_alloc(ctx, uarg);
 		break;
 	case TEE_IOC_SHM_RELEASE:
 		retVal = tee_ioctl_shm_release(ctx, arg);

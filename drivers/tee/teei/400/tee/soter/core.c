@@ -1,3 +1,4 @@
+#define TEEI_DTS_RESERVED_MEM 1
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (c) 2015-2019, MICROTRUST Incorporated
