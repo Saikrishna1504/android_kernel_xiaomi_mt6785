@@ -593,6 +593,10 @@ static int get_hw_bts_temp(void)
 #endif
 
 #if defined(CONFIG_MEDIATEK_MT6577_AUXADC)
+	if (IS_ERR_OR_NULL(thermistor_ch0)) {
+		mtkts_bts_dprintk("invalid thermistor_ch0:0x%p\n", thermistor_ch0);
+		return ret;
+	}
 	ret = iio_read_channel_processed(thermistor_ch0, &val);
 	if (ret < 0) {
 		mtkts_bts_printk("Busy/Timeout, IIO ch read failed %d\n", ret);

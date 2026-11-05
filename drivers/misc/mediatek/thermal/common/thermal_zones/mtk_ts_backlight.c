@@ -617,6 +617,10 @@ static int get_hw_backlight_temp(void)
 #endif
 
 #if defined(CONFIG_MEDIATEK_MT6577_AUXADC)
+	if (IS_ERR_OR_NULL(thermistor_ch2)) {
+		mtkts_backlight_dprintk("invalid thermistor_ch2:0x%p\n", thermistor_ch2);
+		return ret;
+	}
 	ret = iio_read_channel_processed(thermistor_ch2, &val);
 	mtkts_backlight_dprintk("get_hw_btsmdpa_temp val=%d\n", val);
 

@@ -548,6 +548,10 @@ static int mtktscharger_get_hw_temp(void)
 #endif
 
 #if defined(CONFIG_MEDIATEK_MT6577_AUXADC)
+	if (IS_ERR_OR_NULL(thermistor_ch2)) {
+		mtktscharger_dprintk_always("invalid thermistor_ch2:0x%p\n", thermistor_ch2);
+		return ret;
+	}
 	ret = iio_read_channel_processed(thermistor_ch2, &val);
 	if (ret < 0) {
 		mtktscharger_dprintk_always(
