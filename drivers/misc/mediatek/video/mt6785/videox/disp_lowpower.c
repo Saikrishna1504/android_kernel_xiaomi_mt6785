@@ -325,7 +325,7 @@ int _blocking_flush(void)
 	return ret;
 }
 
-#ifndef CONFIG_MTK_MT6382_BDG
+#if 0
 static int _vfp_chg_callback(unsigned long userdata);
 
 int _vfp_chg_callback(unsigned long userdata)
@@ -353,7 +353,7 @@ int _vfp_chg_callback(unsigned long userdata)
 	}
 	return 0;
 }
-#endif
+
 
 static int primary_display_dsi_vfp_change(int state)
 {
@@ -451,6 +451,7 @@ static int primary_display_dsi_vfp_change(int state)
 	/*can send cmd here, after change VFP,maybe late?*/
 	return ret;
 }
+#endif
 
 static void _idle_set_golden_setting(void)
 {
@@ -862,7 +863,9 @@ static void _primary_display_enable_mmsys_clk(void)
 /* share WROT SRAM end */
 static void _vdo_mode_enter_idle(void)
 {
+#if 0
 	struct LCM_PARAMS *params;
+#endif
 #ifdef MTK_FB_MMDVFS_SUPPORT
 	unsigned long long bandwidth;
 	unsigned int out_fps = 60;
@@ -891,7 +894,8 @@ static void _vdo_mode_enter_idle(void)
 	    (disp_helper_get_option(DISP_OPT_IDLEMGR_SWTCH_DECOUPLE) ||
 	     disp_helper_get_option(DISP_OPT_SMART_OVL))) {
 		/* switch to decouple mode */
-		if ((!disp_input_has_yuv()) &&
+		if ((!disp_idle_check_rsz()) &&
+			(!disp_input_has_yuv()) &&
 			disp_helper_get_option(DISP_OPT_IDLEMGR_BY_REPAINT)) {
 			if (atomic_read(&real_input_layer) > 1) {
 				atomic_set(&idle_need_repaint, 1);
@@ -905,6 +909,7 @@ static void _vdo_mode_enter_idle(void)
 		}
 	}
 
+#if 0
 	/* disable IRQ & increase VFP */
 	if (!primary_is_sec()) {
 		if (disp_helper_get_option(
@@ -957,6 +962,7 @@ static void _vdo_mode_enter_idle(void)
 			}
 		}
 	}
+#endif
 
 	if (disp_helper_get_option(DISP_OPT_SHARE_SRAM))
 		enter_share_sram(CMDQ_SYNC_RESOURCE_WROT1);
@@ -1004,6 +1010,7 @@ static void _vdo_mode_leave_idle(void)
 	if (disp_helper_get_option(DISP_OPT_DYNAMIC_RDMA_GOLDEN_SETTING))
 		_idle_set_golden_setting();
 
+#if 0
 	/* enable IRQ & restore VFP */
 	if (!primary_is_sec()) {
 		if (idlemgr_pgc->cur_lp_cust_mode) {
@@ -1023,6 +1030,7 @@ static void _vdo_mode_leave_idle(void)
 					      DDP_IRQ_LEVEL_ALL);
 		}
 	}
+#endif
 
 	/* DC -> DL */
 	if (disp_helper_get_option(DISP_OPT_IDLEMGR_SWTCH_DECOUPLE) &&
@@ -1436,9 +1444,8 @@ int primary_display_lowpower_init(void)
 	backup_vfp_for_lp_cust(params->dsi.vertical_frontporch_for_low_power);
 
 	/* init idlemgr */
-	if (disp_helper_get_option(DISP_OPT_IDLE_MGR)
-		/* get_boot_mode() == NORMAL_BOOT */
-		)
+	if (disp_helper_get_option(DISP_OPT_IDLE_MGR) &&
+	    get_boot_mode() == NORMAL_BOOT)
 		primary_display_idlemgr_init();
 
 	if (disp_helper_get_option(DISP_OPT_SODI_SUPPORT))
@@ -1850,9 +1857,8 @@ void external_display_sodi_rule_init(void)
 int external_display_lowpower_init(void)
 {
 	/* init idlemgr */
-	if (disp_helper_get_option(DISP_OPT_IDLE_MGR)
-		/* get_boot_mode() == NORMAL_BOOT */
-		)
+	if (disp_helper_get_option(DISP_OPT_IDLE_MGR) &&
+	    get_boot_mode() == NORMAL_BOOT)
 		external_display_idlemgr_init();
 
 	if (disp_helper_get_option(DISP_OPT_SODI_SUPPORT))

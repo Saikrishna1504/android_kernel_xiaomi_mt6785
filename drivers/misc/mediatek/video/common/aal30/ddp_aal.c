@@ -95,6 +95,10 @@
 #define AAL_SUPPORT_PARTIAL_UPDATE
 #endif
 
+#ifdef CONFIG_MACH_MT6785
+#define MAX_LEVEL_BIT_CNT (11)
+#endif
+
 /* To enable debug log: */
 /* # echo aal_dbg:1 > /sys/kernel/debug/dispsys */
 int aal_dbg_en;
@@ -1424,7 +1428,12 @@ void disp_aal_notify_backlight_changed(int bl_1024)
 
 	disp_aal_exit_idle(__func__, 1);
 
+#ifdef CONFIG_MACH_MT6785
+	max_backlight = (1 << MAX_LEVEL_BIT_CNT) - 1;
+#else
 	max_backlight = disp_pwm_get_max_backlight(DISP_PWM0);
+#endif
+	/* workaround, thermal set the max backlight to 0, so fix the max value*/
 	if (bl_1024 > max_backlight)
 		bl_1024 = max_backlight;
 
@@ -1720,9 +1729,11 @@ int disp_aal_set_param(struct DISP_AAL_PARAM __user *param,
 	if (atomic_read(&g_aal_backlight_notified) == 0)
 		backlight_value = 0;
 
+#if 0
 	if (ret == 0)
 		ret |= disp_pwm_set_backlight_cmdq(DISP_PWM0,
 			backlight_value, cmdq);
+#endif
 
 	AAL_DBG("(ESS = %d, DRE[0,8] = %d,%d",
 		g_aal_param.cabc_fltgain_force, g_aal_param.DREGainFltStatus[0],
@@ -1730,10 +1741,9 @@ int disp_aal_set_param(struct DISP_AAL_PARAM __user *param,
 	AAL_DBG("(latency = %d): ret = %d",
 		g_aal_param.refreshLatency, ret);
 
-	backlight_brightness_set(backlight_value);
-
 	disp_aal_flip_sram(cmdq, __func__);
 	disp_aal_trigger_refresh(g_aal_param.refreshLatency);
+	backlight_brightness_set(backlight_value);
 
 	return ret;
 }
