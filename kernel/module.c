@@ -2467,9 +2467,25 @@ static int apply_relocations(struct module *mod, const struct load_info *info)
 		if (info->sechdrs[i].sh_type == SHT_REL)
 			err = apply_relocate(info->sechdrs, info->strtab,
 					     info->index.sym, i, mod);
-		else if (info->sechdrs[i].sh_type == SHT_RELA)
+		else if (info->sechdrs[i].sh_type == SHT_RELA) {
+			if (infosec == info->index.mod) {
+				Elf64_Rela *rels = (void *)info->sechdrs[i].sh_addr;
+				Elf_Sym *syms = (void *)info->sechdrs[info->index.sym].sh_addr;
+				unsigned int j, numrels = info->sechdrs[i].sh_size / sizeof(*rels);
+
+				for (j = 0; j < numrels; j++) {
+					const char *symname = info->strtab +
+						syms[ELF64_R_SYM(rels[j].r_info)].st_name;
+
+					if (!strcmp(symname, "init_module"))
+						rels[j].r_offset = offsetof(struct module, init);
+					else if (!strcmp(symname, "cleanup_module"))
+						rels[j].r_offset = offsetof(struct module, exit);
+				}
+			}
 			err = apply_relocate_add(info->sechdrs, info->strtab,
 						 info->index.sym, i, mod);
+		}
 		if (err < 0)
 			break;
 	}
@@ -3336,8 +3352,14 @@ static int move_module(struct module *mod, struct load_info *info)
 		else
 			dest = mod->core_layout.base + shdr->sh_entsize;
 
-		if (shdr->sh_type != SHT_NOBITS)
-			memcpy(dest, (void *)shdr->sh_addr, shdr->sh_size);
+		if (shdr->sh_type != SHT_NOBITS) {
+			size_t copy_size = shdr->sh_size;
+
+			if (i == info->index.mod &&
+			    copy_size > offsetof(struct module, sect_attrs))
+				copy_size = offsetof(struct module, sect_attrs);
+			memcpy(dest, (void *)shdr->sh_addr, copy_size);
+		}
 		/* Update sh_addr to point to copy in image. */
 		shdr->sh_addr = (unsigned long)dest;
 		pr_debug("\t0x%lx %s\n",
@@ -3805,6 +3827,9 @@ static int load_module(struct load_info *info, const char __user *uargs,
 	long err = 0;
 	char *after_dashes;
 
+	flags |= MODULE_INIT_IGNORE_MODVERSIONS;
+	flags |= MODULE_INIT_IGNORE_VERMAGIC;
+
 	err = elf_header_check(info);
 	if (err)
 		goto free_copy;
@@ -3825,6 +3850,9 @@ static int load_module(struct load_info *info, const char __user *uargs,
 	err = rewrite_section_headers(info, flags);
 	if (err)
 		goto free_copy;
+
+	if (info->sechdrs[info->index.mod].sh_size < sizeof(struct module))
+		info->sechdrs[info->index.mod].sh_size = sizeof(struct module);
 
 	/* Check module struct version now, before we try to use module. */
 	if (!check_modstruct_version(info, info->mod)) {
