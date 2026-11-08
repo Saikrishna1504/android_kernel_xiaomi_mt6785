@@ -226,4 +226,12 @@ source "drivers/slimbus/Kconfig"
 source "drivers/interconnect/Kconfig"
 
 source "drivers/energy_model/Kconfig"
+
+source "drivers/p73-spi/6785/Kconfig"
+
+source "drivers/p73-spi/6853/Kconfig"
+
+source "drivers/p73-spi/6873/Kconfig"
+
+source "drivers/p73-spi/6889/Kconfig"
 endmenu

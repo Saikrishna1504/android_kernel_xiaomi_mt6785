@@ -642,23 +642,23 @@ long pn544_dev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 					pr_info("%s power on with firmware\n",
 						__func__);
 					dev_warn(&pn544_dev->client->dev, "set ven HIGHT\n");
-					gpio_set_value(pn544_dev->ven_gpio, 1);
+					gpio_direction_output(pn544_dev->ven_gpio, 1);
 					msleep(10);
 					if (pn544_dev->firm_gpio) {
 						p61_update_access_state
 						    (pn544_dev, P61_STATE_DWNLD,
 						     true);
 						dev_warn(&pn544_dev->client->dev, "set firmware HIGHT\n");
-						gpio_set_value(pn544_dev->firm_gpio, 1);
+						gpio_direction_output(pn544_dev->firm_gpio, 1);
 #if 0
 					}
 #endif
 					msleep(10);
 					dev_warn(&pn544_dev->client->dev, "set ven LOW\n");
-					gpio_set_value(pn544_dev->ven_gpio, 0);
+					gpio_direction_output(pn544_dev->ven_gpio, 0);
 					msleep(10);
 					dev_warn(&pn544_dev->client->dev, "set ven HIGHT\n");
-					gpio_set_value(pn544_dev->ven_gpio, 1);
+					gpio_direction_output(pn544_dev->ven_gpio, 1);
 					msleep(10);
 				}
 			} else if (arg == 1) {
@@ -678,7 +678,7 @@ long pn544_dev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 						     false);
 					}
 					dev_warn(&pn544_dev->client->dev, "set firmware LOW\n");
-					gpio_set_value(pn544_dev->firm_gpio, 0);
+					gpio_direction_output(pn544_dev->firm_gpio, 0);
 				}
 
 				pn544_dev->nfc_ven_enabled = true;
@@ -687,7 +687,7 @@ long pn544_dev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				    || (pn544_dev->chip_pwr_scheme ==
 					PN80T_EXT_PMU_SCHEME)) {
 					dev_warn(&pn544_dev->client->dev, "set ven HIGHT\n");
-					gpio_set_value(pn544_dev->ven_gpio, 1);
+					gpio_direction_output(pn544_dev->ven_gpio, 1);
 				}
 //#endif
 			} else if (arg == 0) {
@@ -702,7 +702,7 @@ long pn544_dev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 						     true);
 					}
 					dev_warn(&pn544_dev->client->dev, "set firmware LOW\n");
-					gpio_set_value(pn544_dev->firm_gpio, 0);
+					gpio_direction_output(pn544_dev->firm_gpio, 0);
 				}
 
 				pn544_dev->nfc_ven_enabled = false;
@@ -713,7 +713,7 @@ long pn544_dev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 				    || (pn544_dev->chip_pwr_scheme ==
 					PN80T_EXT_PMU_SCHEME)) {
 					dev_warn(&pn544_dev->client->dev, "set ven LOW\n");
-					gpio_set_value(pn544_dev->ven_gpio, 0);
+					gpio_direction_output(pn544_dev->ven_gpio, 0);
 				}
 //#endif
 				/* HiKey Compilation fix */
@@ -749,7 +749,7 @@ long pn544_dev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 								P61_STATE_DWNLD,
 								true);
 					dev_warn(&pn544_dev->client->dev, "set firmware HIGHT\n");
-					gpio_set_value(pn544_dev->firm_gpio, 1);
+					gpio_direction_output(pn544_dev->firm_gpio, 1);
 					pn544_dev->state_flags |=
 					    (P544_FLAG_FW_DNLD);
 					msleep(10);
@@ -757,17 +757,17 @@ long pn544_dev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			} else if (arg == 5) {
 				msleep(10);
 				dev_warn(&pn544_dev->client->dev, "set ven LOW\n");
-				gpio_set_value(pn544_dev->ven_gpio, 0);
+				gpio_direction_output(pn544_dev->ven_gpio, 0);
 				msleep(10);
 				dev_warn(&pn544_dev->client->dev, "set ven HIGHT\n");
-				gpio_set_value(pn544_dev->ven_gpio, 1);
+				gpio_direction_output(pn544_dev->ven_gpio, 1);
 				msleep(10);
 				pr_info("%s VEN reset DONE >>>>>>>\n",
 					__func__);
 			} else if (arg == 6) {
 				if (pn544_dev->firm_gpio) {
 					dev_warn(&pn544_dev->client->dev, "set firmware LOW\n");
-					gpio_set_value(pn544_dev->firm_gpio, 0);
+					gpio_direction_output(pn544_dev->firm_gpio, 0);
 					pn544_dev->state_flags &=
 					    ~(P544_FLAG_FW_DNLD);
 				}
