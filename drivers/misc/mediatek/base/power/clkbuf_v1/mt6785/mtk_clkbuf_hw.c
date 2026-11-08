@@ -85,6 +85,11 @@ static void __iomem *pwrap_base;
 
 #define CLKBUF_STATUS_INFO_SIZE 2048
 
+static void __iomem *gpio_base;
+#define ADR_GPIO_MODE_OF_NFC_CLK	(gpio_base + 0x330)
+#define BIT_GPIO_MODE_OF_NFC_CLK	4
+#define MSK_GPIO_MODE_OF_NFC_CLK	0x7
+
 static unsigned int xo2_mode_set[4] = {WCN_EN_M,
 			WCN_EN_BB_G,
 			WCN_SRCLKEN_CONN,
@@ -1438,6 +1443,11 @@ int clk_buf_dts_map(void)
 		return -1;
 	}
 
+	/* get GPIO base address */
+	node = of_find_compatible_node(NULL, NULL, "mediatek,gpio");
+	if (node)
+		gpio_base = of_iomap(node, 0);
+
 	return 0;
 }
 #else /* !CONFIG_OF */
@@ -1498,12 +1508,36 @@ short is_clkbuf_bringup(void)
 #endif
 }
 
+#ifndef CONFIG_NFC_CHIP_SUPPORT
+unsigned int is_nfc_support(void)
+{
+	unsigned int gpio_mode = 0;
+
+	if (!gpio_base)
+		return 1;
+
+	/* check if GPIO is configured correctly for SCP VREQ */
+	gpio_mode = (clkbuf_readl(ADR_GPIO_MODE_OF_NFC_CLK) >>
+				 BIT_GPIO_MODE_OF_NFC_CLK) &
+				 MSK_GPIO_MODE_OF_NFC_CLK;
+	if (gpio_mode == 1)
+		pr_err("nfc_clk muxpin set to srclkeno0\n");
+	else
+		pr_err("nfc_clk muxpin setting - %d\n", gpio_mode);
+
+	return gpio_mode;
+}
+#endif
+
 void clk_buf_post_init(void)
 {
 #ifndef CONFIG_NFC_CHIP_SUPPORT
 	/* no need to use XO_NFC if no NFC */
-	clk_buf_ctrl_internal(CLK_BUF_NFC, CLK_BUF_FORCE_OFF);
-	CLK_BUF3_STATUS = CLOCK_BUFFER_DISABLE;
+	if (!is_nfc_support()) {
+		/* no need to use XO_NFC if no NFC */
+		clk_buf_ctrl_internal(CLK_BUF_NFC, CLK_BUF_FORCE_OFF);
+		CLK_BUF3_STATUS = CLOCK_BUFFER_DISABLE;
+	}
 #endif
 #ifdef CLKBUF_USE_BBLPM
 	if (bblpm_switch == 2) {
