@@ -160,16 +160,16 @@ page_owner=on quiet nodebugmon loop.max_part=7";
 			opp-microvolt = <1037500>;
 		};
 		opp13 {
-			opp-hz = /bits/ 64 <1907000000>;
-			opp-microvolt = <1056250>;
+			opp-hz = /bits/ 64 <1923000000>;
+			opp-microvolt = <1062500>;
 		};
 		opp14 {
-			opp-hz = /bits/ 64 <1955000000>;
-			opp-microvolt = <1081250>;
+			opp-hz = /bits/ 64 <1986000000>;
+			opp-microvolt = <1093750>;
 		};
 		opp15 {
-			opp-hz = /bits/ 64 <2002000000>;
-			opp-microvolt = <1100000>;
+			opp-hz = /bits/ 64 <2050000000>;
+			opp-microvolt = <1118750>;
 		};
 	};
 
@@ -697,14 +697,25 @@ page_owner=on quiet nodebugmon loop.max_part=7";
 			/*vcore		vsram	uv	rc  spm		freq	mux*/
 			< 575000	800000	0xff	0x0 0x0		110	1>,
 			< 600000	800000	0xff	0x0 0x0		130	1>,
-			< 650000	850000	0xff	0x0 0x1		165	2>,
-			< 650000	850000	0xff	0x0 0x1		218	5>,
-			< 700000	850000	0xff	0x1 0x12	330	2>,
-			< 800000	900000	0xff	0x2 0x28	416	4>;
-
+			< 650000	875000	2	0x0 0x1		165	2>,
+			< 650000	875000	2	0x0 0x1		218	5>,
+			< 700000	875000	1	0x1 0x12	330	2>,
+			< 800000	875000	0	0x2 0x28	416	4>;
 
 		sshub-vcore-supply = <&mt_pmic_vcore_sshub_buck_reg>;
 		sshub-vsram-supply = <&mt_pmic_vsram_others_sshub_ldo_reg>;
+
+		pmic = <&main_pmic>;
+		pmic-feature = "pmic-vow-lp", "pmic-pmrc";
+		pmic-feature-cfg = <1 0>;
+		pmic-vow-lp-reg = <0x1520 0x1 11 1>,
+				  <0x1514 0x1 11 1>,
+				  <0x151a 0x1 11 1>,
+				  <0x1f14 0x1 11 1>,
+				  <0x1f1a 0x1 11 1>;
+		pmic-vow-lp-cfg = <0 0>, <1 1>, <1 0>, <1 1>, <1 0>;
+		pmic-pmrc-reg = <0x1ac 0x1 2 1>;
+		pmic-pmrc-cfg = <1 0>;
 
 		gpio = <&gpio 1>;
 		gpio-feature = "gpio-mode";
@@ -956,8 +967,7 @@ page_owner=on quiet nodebugmon loop.max_part=7";
 			"infra-ccif1-md",
 			"infra-ccif2-ap",
 			"infra-ccif2-md",
-			"infra-ccif4-md",
-			"infra-ccif5-md";
+			"infra-ccif4-md";
 	};
 
 	mddriver:mddriver {
@@ -2703,7 +2713,7 @@ page_owner=on quiet nodebugmon loop.max_part=7";
 
 	spi5: spi5@11019000 {
 		compatible = "mediatek,mt6765-spi";
-		mediatek,pad-select = <1>;
+		mediatek,pad-select = <0>;
 		reg = <0 0x11019000 0 0x1000>;
 		interrupts = <GIC_SPI 157 IRQ_TYPE_LEVEL_LOW>;
 		clocks = <&topckgen TOP_MAINPLL_D5_D2>,
@@ -2752,6 +2762,12 @@ page_owner=on quiet nodebugmon loop.max_part=7";
 		compatible = "mediatek,mtboard-thermistor2";
 		io-channels = <&auxadc 1>;
 		io-channel-names = "thermistor-ch1";
+	};
+
+	tboard_thermistor3: thermal-sensor3 {
+		compatible = "mediatek,mtboard-thermistor3";
+		io-channels = <&auxadc 2>;
+		io-channel-names = "thermistor-ch2";
 	};
 
 	drcc: drcc {
@@ -3195,9 +3211,9 @@ page_owner=on quiet nodebugmon loop.max_part=7";
 		mtk_dsp_capture1 = <0x1 0xffffffff 0xc 0x12 0x20000>;
 		mtk_dsp_a2dp = <0x0 0xffffffff 0xffffffff 0xffffffff 0x40000>;
 		mtk_dsp_dataprovider = <0x0 0xffffffff 0xf 0xffffffff 0x30000>;
-		mtk_dsp_call_final = <0x5 0x4 0xf 0x13 0x18000>;
+		mtk_dsp_call_final = <0x5 0x0 0xf 0x13 0x18000>;
 		mtk_dsp_fast = <0x0 0xffffffff 0xffffffff 0xffffffff 0x5000>;
-		mtk_dsp_ktv = <0x1 0x8 0x11 0xffffffff 0x10000>;
+		mtk_dsp_ktv = <0x0 0x8 0x11 0xffffffff 0x10000>;
 		mtk_dsp_capture_raw = <0x1 0xffffffff 0xffffffff 0xffffffff 0x20000>;
 		mtk_dsp_ver = <0x0>;
 		swdsp_smartpa_process_enable = <0x5>;
