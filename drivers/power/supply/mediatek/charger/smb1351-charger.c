@@ -1029,7 +1029,7 @@ static struct irq_handler_info handlers[] = {
 extern void dump_regs(struct smb1351_charger *chip);
 #define RP_22K_CUR_LVL 1500
 #define HVDCP_NOTIFY_MS		4000
-#define SDP_NOTIFY_MS		25000
+#define SDP_NOTIFY_MS		1000
 #define MAX_RERUN_APSD_COUNT 3
 static void apsd_update_work(struct work_struct *work)
 {
@@ -2597,7 +2597,7 @@ static int smb1351_enable_chg_type_det(struct charger_device *chg_dev, bool en)
 	struct charger_manager *cm = chip->chg_consumer->cm;
 	int i, ret = 0;
 	u8 reg, mask = 0;
-	const int max_wait_cnt = 200;
+	const int max_wait_cnt = 20;
 
 	pr_debug("%s: en = %d\n", __func__, en);
 	/*set smb_susp pin high*/

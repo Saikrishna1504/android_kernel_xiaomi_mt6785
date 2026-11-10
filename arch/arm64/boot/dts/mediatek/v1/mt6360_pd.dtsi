@@ -40,12 +40,12 @@
 			 *	MAX_POWER_LV = 0x21, MAX_POWER_LVIC = 0x31
 			 *	MAX_POWER_HV = 0x41, MAX_POWER_HVIC = 0x51
 			 */
-			pd,charging_policy= <0x31>;
+			pd,charging_policy= <0x21>;
 
 			pd,source-pdo-size = <1>;
 			pd,source-pdo-data = <0x00019096>; /* 5V, 1500 mA */
-			pd,sink-pdo-size = <1>;
-			pd,sink-pdo-data = <0x000190c8>;
+			pd,sink-pdo-size = <2>;
+			pd,sink-pdo-data = <0x0001912c 0x000190c8>; /* 5V3A */
 
 			/*
 			 * No DP, host + device

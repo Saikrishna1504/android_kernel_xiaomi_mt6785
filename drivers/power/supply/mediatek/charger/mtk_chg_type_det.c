@@ -108,8 +108,9 @@ static int mt_charger_online(struct mt_charger *mtk_chg)
 		boot_mode = get_boot_mode();
 		if (boot_mode == KERNEL_POWER_OFF_CHARGING_BOOT ||
 		    boot_mode == LOW_POWER_OFF_CHARGING_BOOT) {
-			pr_debug("%s: Unplug Charger/USB\n", __func__);
-//			kernel_power_off();
+			pr_notice("%s: Unplug Charger/USB\n", __func__);
+			if (system_state != SYSTEM_POWER_OFF)
+				kernel_power_off();
 		}
 	}
 
@@ -496,8 +497,9 @@ static enum power_supply_property mt_main_properties[] = {
 
 static void tcpc_power_off_work_handler(struct work_struct *work)
 {
-	pr_debug("%s\n", __func__);
-//	kernel_power_off();
+	pr_info("%s\n", __func__);
+	if (system_state != SYSTEM_POWER_OFF)
+		kernel_power_off();
 }
 
 static void charger_in_work_handler(struct work_struct *work)
@@ -695,9 +697,30 @@ static int mt_charger_probe(struct platform_device *pdev)
 	if (!mt_chg)
 		return -ENOMEM;
 
+	cti = devm_kzalloc(&pdev->dev, sizeof(*cti), GFP_KERNEL);
+	if (!cti)
+		return -ENOMEM;
+	cti->dev = &pdev->dev;
+
+	ret = get_boot_mode();
+	if (ret == KERNEL_POWER_OFF_CHARGING_BOOT ||
+	    ret == LOW_POWER_OFF_CHARGING_BOOT)
+		cti->tcpc_kpoc = true;
+	pr_debug("%s KPOC(%d)\n", __func__, cti->tcpc_kpoc);
+
+	/* Init Charger Detection */
+	mutex_init(&cti->chgdet_lock);
+	atomic_set(&cti->chgdet_cnt, 0);
+	init_waitqueue_head(&cti->waitq);
+
+	/* Init power off work */
+	cti->pwr_off_wq = create_singlethread_workqueue("tcpc_power_off");
+	INIT_WORK(&cti->pwr_off_work, tcpc_power_off_work_handler);
+
+	cti->chg_in_wq = create_singlethread_workqueue("charger_in");
+	INIT_WORK(&cti->chg_in_work, charger_in_work_handler);
 
 	mt_chg->cti = cti;
-
 	mt_chg->dev = &pdev->dev;
 	mt_chg->chg_online = false;
 	mt_chg->chg_type = CHARGER_UNKNOWN;
@@ -772,47 +795,24 @@ static int mt_charger_probe(struct platform_device *pdev)
 		goto err_usb_psy;
 	}
 
-	cti = devm_kzalloc(&pdev->dev, sizeof(*cti), GFP_KERNEL);
-	if (!cti)
-		return -ENOMEM;
-	cti->dev = &pdev->dev;
-
-	ret = get_boot_mode();
-	if (ret == KERNEL_POWER_OFF_CHARGING_BOOT ||
-	    ret == LOW_POWER_OFF_CHARGING_BOOT)
-		cti->tcpc_kpoc = true;
-	pr_debug("%s KPOC(%d)\n", __func__, cti->tcpc_kpoc);
-
-	/* Init Charger Detection */
-	mutex_init(&cti->chgdet_lock);
-	atomic_set(&cti->chgdet_cnt, 0);
-
-	init_waitqueue_head(&cti->waitq);
 	cti->chgdet_task = kthread_run(
 				chgdet_task_threadfn, cti, "chgdet_thread");
 	ret = PTR_ERR_OR_ZERO(cti->chgdet_task);
 	if (ret < 0) {
 		pr_err("%s: create chg det work fail\n", __func__);
-		return ret;
+		goto err_chgdet_task;
 	}
-
-	/* Init power off work */
-	cti->pwr_off_wq = create_singlethread_workqueue("tcpc_power_off");
-	INIT_WORK(&cti->pwr_off_work, tcpc_power_off_work_handler);
-
-	cti->chg_in_wq = create_singlethread_workqueue("charger_in");
-	INIT_WORK(&cti->chg_in_work, charger_in_work_handler);
-
-	mt_chg->cti = cti;
 	platform_set_drvdata(pdev, mt_chg);
 	device_init_wakeup(&pdev->dev, true);
 
 	pr_debug("%s\n", __func__);
 	return 0;
+err_chgdet_task:
+	power_supply_unregister(mt_chg->usb_psy);
 err_usb_psy:
-	power_supply_unregister(mt_chg->ac_psy);
-err_main_psy:
 	power_supply_unregister(mt_chg->main_psy);
+err_main_psy:
+	power_supply_unregister(mt_chg->ac_psy);
 err_ac_psy:
 	power_supply_unregister(mt_chg->chg_psy);
 	return ret;
