@@ -3858,8 +3858,7 @@ int dpmaif_late_init(unsigned char hif_id)
 	}
 
 	/* wakeup source init */
-	reg_val =
-		regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
+	regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
 		INFRA_DPMAIF_CTRL_REG, &reg_val);
 	reg_val |= DPMAIF_IP_BUSY_MASK;
 	reg_val &= ~(1 << 13); /* MD to AP wakeup event */
@@ -4345,16 +4344,18 @@ void dpmaif_hw_reset(unsigned char md_id)
 		INFRA_TOPAXI_PROTECTEN_1_SET,
 		DPMAIF_SLEEP_PROTECT_CTRL);
 
-	while ((regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
-		INFRA_TOPAXI_PROTECT_READY_STA1_1, &reg_value)
-		&(1<<4)) != (1 << 4)) {
+	while (1) {
+		regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
+			INFRA_TOPAXI_PROTECT_READY_STA1_1, &reg_value);
+		if ((reg_value & (1 << 4)) == (1 << 4))
+			break;
 		udelay(1);
 		if (++count >= 1000) {
 			CCCI_ERROR_LOG(0, TAG, "DPMAIF pre-reset timeout\n");
 			break;
 		}
 	}
-	reg_value = regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
+	regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
 		INFRA_TOPAXI_PROTECTEN_1, &reg_value);
 	CCCI_NORMAL_LOG(md_id, TAG,
 		"infra_topaxi_protecten_1: 0x%x\n", reg_value);
@@ -4367,7 +4368,7 @@ void dpmaif_hw_reset(unsigned char md_id)
 #ifdef MT6297
 	reg_value = DPMAIF_AO_RST_MASK;/* so only this bit effective */
 #else
-	reg_value = regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
+	regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
 		INFRA_RST0_REG_AO, &reg_value);
 	reg_value &= ~(DPMAIF_AO_RST_MASK); /* the bits in reg is WO, */
 	reg_value |= (DPMAIF_AO_RST_MASK);/* so only this bit effective */
@@ -4379,7 +4380,7 @@ void dpmaif_hw_reset(unsigned char md_id)
 	CCCI_BOOTUP_LOG(md_id, TAG, "%s:clear reset\n", __func__);
 	/* reset dpmaif clr */
 #ifndef MT6297
-	reg_value = regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
+	regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
 		INFRA_RST1_REG_AO, &reg_value);
 	reg_value &= ~(DPMAIF_AO_RST_MASK);/* read no use, maybe a time delay */
 	reg_value |= (DPMAIF_AO_RST_MASK);
@@ -4394,8 +4395,8 @@ void dpmaif_hw_reset(unsigned char md_id)
 #ifdef MT6297
 	reg_value = DPMAIF_PD_RST_MASK;
 #else
-	reg_value = regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
-	INFRA_RST0_REG_PD, &reg_value);
+	regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
+		INFRA_RST0_REG_PD, &reg_value);
 	reg_value &= ~(DPMAIF_PD_RST_MASK);
 	reg_value |= (DPMAIF_PD_RST_MASK);
 #endif
@@ -4407,7 +4408,7 @@ void dpmaif_hw_reset(unsigned char md_id)
 
 	/* reset dpmaif clr */
 #ifndef MT6297
-	reg_value = regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
+	regmap_read(dpmaif_ctrl->plat_val.infra_ao_base,
 		INFRA_RST1_REG_PD, &reg_value);
 	reg_value &= ~(DPMAIF_PD_RST_MASK);
 	reg_value |= (DPMAIF_PD_RST_MASK);
