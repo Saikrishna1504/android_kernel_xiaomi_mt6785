@@ -2071,8 +2071,12 @@ static int decide_ttj(void)
 			/* +++ cATM+ +++ */
 			TARGET_TJ = ta_get_ttj();
 			/*if userspace cATM+ not ready*/
-			if (TARGET_TJ == 0)
+			if (TARGET_TJ <= 0)
+#if defined(CLCTM_TARGET_TJ)
+				TARGET_TJ = CLCTM_TARGET_TJ;
+#else
 				TARGET_TJ = CLATM_INIT_CFG_0_TARGET_TJ;
+#endif
 			/* --- cATM+ --- */
 		} else /*ctm_on = 0*/
 			TARGET_TJ = ret;
@@ -3851,6 +3855,61 @@ static int krtatm_thread(void *arg)
 }
 #endif	/* FAST_RESPONSE_ATM */
 
+#if defined(CLCTM_TARGET_TJ)
+static void init_ctm_param(void)
+{
+	int t_K_SUM_TT_HIGH = CLCTM_TT_HIGH;
+	int t_K_SUM_TT_LOW = CLCTM_TT_LOW;
+	int t_CATMP_STEADY_TTJ_DELTA = CLCTM_STEADY_TTJ_DELTA;
+
+	ctm_on = CLATM_INIT_CFG_CATM;	/* 2: cATM+, 1: cATMv1, 0: off */
+
+	MAX_TARGET_TJ = CLCTM_TARGET_TJ;
+	STEADY_TARGET_TJ = CLCTM_TARGET_TJ;
+	TRIP_TPCB = CLCTM_TPCB_1;
+	STEADY_TARGET_TPCB = CLCTM_TPCB_2;
+	MAX_EXIT_TJ = CLCTM_EXIT_TJ;
+	STEADY_EXIT_TJ = CLCTM_EXIT_TJ;
+
+	COEF_AE = CLCTM_AE;
+	COEF_BE = CLCTM_BE;
+	COEF_AX = CLCTM_AX;
+	COEF_BX = CLCTM_BX;
+
+	/* +++ cATM+ parameters +++ */
+	if (ctm_on == 2) {
+		if (t_K_SUM_TT_HIGH >= 0
+			&& t_K_SUM_TT_HIGH < MAX_K_SUM_TT)
+			K_SUM_TT_HIGH = t_K_SUM_TT_HIGH;
+
+		if (t_K_SUM_TT_LOW >= 0
+			&& t_K_SUM_TT_LOW < MAX_K_SUM_TT)
+			K_SUM_TT_LOW = t_K_SUM_TT_LOW;
+
+		if (t_CATMP_STEADY_TTJ_DELTA >= 0)
+			CATMP_STEADY_TTJ_DELTA =
+					t_CATMP_STEADY_TTJ_DELTA;
+
+		catmplus_update_params();
+	}
+	/* --- cATM+ parameters --- */
+
+	/* --- SPA parameters --- */
+	thermal_spa_t.t_spa_Tpolicy_info.steady_target_tj =
+						STEADY_TARGET_TJ;
+
+	thermal_spa_t.t_spa_Tpolicy_info.steady_exit_tj =
+						STEADY_EXIT_TJ;
+
+#ifdef CONFIG_MTK_TINYSYS_SSPM_SUPPORT
+#if THERMAL_ENABLE_TINYSYS_SSPM && CPT_ADAPTIVE_AP_COOLER &&	\
+	PRECISE_HYBRID_POWER_BUDGET && CONTINUOUS_TM
+	atm_update_catm_param_to_sspm();
+#endif
+#endif
+}
+#endif
+
 static int __init mtk_cooler_atm_init(void)
 {
 	int err = 0;
@@ -3922,6 +3981,9 @@ static int __init mtk_cooler_atm_init(void)
 #endif
 #if 0
 	reset_gpu_power_history();
+#endif
+#if defined(CLCTM_TARGET_TJ)
+	init_ctm_param();
 #endif
 	tscpu_dprintk("%s: end\n", __func__);
 	return 0;
