@@ -48,6 +48,7 @@ int mt_cpufreq_set_by_wfi_load_cluster(unsigned int cluster_id,
 		for_each_cpu(cpu, policy->cpus)
 			trace_cpu_frequency(freq, cpu);
 		policy->cur = freq;
+		p->idx_opp_tbl = _search_available_freq_idx(p, freq, 0);
 		cpufreq_times_record_transition(policy, freq);
 		arch_set_freq_scale(policy->cpus, freq, policy->cpuinfo.max_freq);
 	}
