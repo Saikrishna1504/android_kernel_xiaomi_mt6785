@@ -562,6 +562,7 @@ export RETPOLINE_CFLAGS
 export RETPOLINE_VDSO_CFLAGS
 
 ifeq ($(config-targets),1)
+.NOTPARALLEL:
 # ===========================================================================
 # *config targets only - make sure prerequisites are updated, and descend
 # in scripts/kconfig to make the *config target
