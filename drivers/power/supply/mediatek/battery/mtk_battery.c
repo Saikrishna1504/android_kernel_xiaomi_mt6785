@@ -528,9 +528,11 @@ static int battery_get_property(struct power_supply *psy,
 		val->intval = gm.algo_qmax * gm.aging_factor / 100;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
-		val->intval = gm.ui_soc *
-			fg_table_cust_data.fg_profile[gm.battery_id].q_max
-			* 1000 / 100;
+		if (gm.algo_qmax > 0 && gm.aging_factor > 0)
+			val->intval = (int)((s64)gm.ui_soc * gm.algo_qmax *
+					    gm.aging_factor / 10000);
+		else
+			val->intval = gm.ui_soc * 45000;
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
 		val->intval = data->BAT_batt_vol * 1000;
