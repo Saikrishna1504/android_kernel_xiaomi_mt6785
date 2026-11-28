@@ -950,13 +950,18 @@ static void mt6360_led_bright_set(
 	}
 
 	if (!bright) {
+		cancel_delayed_work_sync(&rgbled_info->dwork);
+		led->blink_delay_on = 0;
+		led->blink_delay_off = 0;
+		mt6360_rgbled_change_mode(led, MT_LED_CC_MODE);
 		ret = mt6360_pmu_reg_update_bits(
 			rgbled_info->mpi, MT6360_PMU_RGB_EN,
 			en_mask, ~en_mask);
 		if (ret < 0)
 			dev_err(led->dev, "update enable bit fail\n");
-	} else
+	} else {
 		mt6360_led_enable_dwork(led);
+	}
 }
 
 static enum led_brightness mt6360_led_bright_get(struct led_classdev *led)
@@ -1075,7 +1080,7 @@ static inline int mt6360_led_config_pwm(struct led_classdev *led,
 static int mt6360_led_blink_set(struct led_classdev *led,
 	unsigned long *delay_on, unsigned long *delay_off)
 {
-	int mode_sel = MT_LED_PWM_MODE;
+	int mode_sel = MT_LED_BREATH_MODE;
 	int led_index = mt6360_led_get_index(led);
 	int ret = 0;
 
@@ -1096,8 +1101,61 @@ static int mt6360_led_blink_set(struct led_classdev *led,
 	if (ret < 0)
 		dev_err(led->dev, "%s: change mode fail\n", __func__);
 
+	led->blink_delay_on = *delay_on;
+	led->blink_delay_off = *delay_off;
+	if (!led->brightness) {
+		led->brightness = led->max_brightness;
+		mt6360_led_bright_set(led, led->brightness);
+	} else {
+		mt6360_led_enable_dwork(led);
+	}
+
 	return ret;
 }
+
+static ssize_t breath_show(struct device *dev,
+	struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "0\n");
+}
+
+static ssize_t breath_store(struct device *dev,
+	struct device_attribute *attr, const char *buf, size_t cnt)
+{
+	struct led_classdev *led = dev_get_drvdata(dev);
+	unsigned long val = 0;
+	int ret;
+
+	ret = kstrtoul(buf, 10, &val);
+	if (ret < 0)
+		return ret;
+
+	if (val) {
+		ret = mt6360_rgbled_change_mode(led, MT_LED_BREATH_MODE);
+		if (ret < 0)
+			return ret;
+		if (!led->brightness) {
+			led->brightness = led->max_brightness;
+			mt6360_led_bright_set(led, led->brightness);
+		} else {
+			mt6360_led_enable_dwork(led);
+		}
+	} else {
+		ret = mt6360_rgbled_change_mode(led, MT_LED_CC_MODE);
+		if (ret < 0)
+			return ret;
+	}
+
+	return cnt;
+}
+
+static DEVICE_ATTR_RW(breath);
+
+static struct attribute *mt6360_led_attrs[] = {
+	&dev_attr_breath.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(mt6360_led);
 
 static struct mt6360_pmu_rgbled_info mt6360_led_info[MT6360_LED_MAX] = {
 	{
@@ -1107,6 +1165,7 @@ static struct mt6360_pmu_rgbled_info mt6360_led_info[MT6360_LED_MAX] = {
 				.brightness_set = mt6360_led_bright_set,
 				.brightness_get = mt6360_led_bright_get,
 				.blink_set = mt6360_led_blink_set,
+				.groups = mt6360_led_groups,
 			},
 			.magic_code = MT_LED_ALL_MAGIC_CODE,
 		},
@@ -1119,6 +1178,7 @@ static struct mt6360_pmu_rgbled_info mt6360_led_info[MT6360_LED_MAX] = {
 				.brightness_set = mt6360_led_bright_set,
 				.brightness_get = mt6360_led_bright_get,
 				.blink_set = mt6360_led_blink_set,
+				.groups = mt6360_led_groups,
 			},
 			.magic_code = MT_LED_ALL_MAGIC_CODE,
 		},
@@ -1131,6 +1191,7 @@ static struct mt6360_pmu_rgbled_info mt6360_led_info[MT6360_LED_MAX] = {
 				.brightness_set = mt6360_led_bright_set,
 				.brightness_get = mt6360_led_bright_get,
 				.blink_set = mt6360_led_blink_set,
+				.groups = mt6360_led_groups,
 			},
 			.magic_code = MT_LED_ALL_MAGIC_CODE,
 		},
