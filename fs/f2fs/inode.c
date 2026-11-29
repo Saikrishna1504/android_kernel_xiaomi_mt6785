@@ -352,10 +352,7 @@ static int do_read_inode(struct inode *inode)
 	inode->i_mode = le16_to_cpu(ri->i_mode);
 	i_uid_write(inode, le32_to_cpu(ri->i_uid));
 	i_gid_write(inode, le32_to_cpu(ri->i_gid));
-	if (i_uid_read(inode) == 1023 || i_gid_read(inode) == 1023 ||
-	    (i_gid_read(inode) >= 20000 && i_gid_read(inode) <= 49999)) {
-		if (i_gid_read(inode) >= 20000 && i_gid_read(inode) <= 49999)
-			i_gid_write(inode, 1023);
+	if (i_uid_read(inode) == 1023 || i_gid_read(inode) == 1023) {
 		inode->i_mode |= ((inode->i_mode & S_IRWXU) >> 3) |
 				 ((inode->i_mode & S_IRWXU) >> 6);
 		if (S_ISDIR(inode->i_mode))
